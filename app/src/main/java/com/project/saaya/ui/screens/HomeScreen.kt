@@ -32,6 +32,7 @@ import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.SignalCellularAlt
 import androidx.compose.material.icons.outlined.SupportAgent
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -44,6 +45,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,6 +62,7 @@ import androidx.compose.ui.unit.sp
 import com.project.saaya.data.model.UserProfile
 import com.project.saaya.ui.components.HomeTab
 import com.project.saaya.ui.components.SaayaBottomNavigationBar
+import com.project.saaya.ui.sos.rememberSosCallAction
 import com.project.saaya.ui.theme.SaayaBlack
 import com.project.saaya.ui.theme.SaayaBorder
 import com.project.saaya.ui.theme.SaayaEmergencyRed
@@ -73,12 +76,27 @@ private val WarningOrange = Color(0xFFFF8A00)
 @Composable
 fun HomeScreen(
     userProfile: UserProfile,
-    onSosClick: () -> Unit = {},
+    onSaveSosContact: (String) -> Unit,
     onResetOnboarding: () -> Unit
 ) {
     var selectedTab by rememberSaveable {
         mutableStateOf(HomeTab.Home)
     }
+
+    var showCallConfirmation by rememberSaveable {
+        mutableStateOf(false)
+    }
+
+    var sosError by rememberSaveable {
+        mutableStateOf<String?>(null)
+    }
+
+    val callSosContact = rememberSosCallAction(
+        phoneNumber = userProfile.sosContactNumber,
+        onError = { message ->
+            sosError = message
+        }
+    )
 
     Scaffold(
         containerColor = SaayaWhite,
@@ -92,7 +110,13 @@ fun HomeScreen(
         },
         floatingActionButton = {
             ExtendedFloatingActionButton(
-                onClick = onSosClick,
+                onClick = {
+                    if (userProfile.sosContactNumber.isBlank()) {
+                        sosError = "Add an SOS contact from your Profile first."
+                    } else {
+                        showCallConfirmation = true
+                    }
+                },
                 icon = {
                     Text(
                         text = "SOS",
@@ -132,6 +156,7 @@ fun HomeScreen(
                 ProfileScreen(
                     profile = userProfile,
                     contentPadding = innerPadding,
+                    onSaveSosContact = onSaveSosContact,
                     onResetOnboarding = onResetOnboarding
                 )
             }
@@ -144,6 +169,88 @@ fun HomeScreen(
             }
         }
     }
+
+    if (showCallConfirmation) {
+        AlertDialog(
+            onDismissRequest = {
+                showCallConfirmation = false
+            },
+            title = {
+                Text("Call your SOS contact?")
+            },
+            text = {
+                Text(
+                    text = "Saaya will call ${maskSosNumber(userProfile.sosContactNumber)} immediately."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showCallConfirmation = false
+                        callSosContact()
+                    }
+                ) {
+                    Text(
+                        text = "Call now",
+                        color = SaayaEmergencyRed,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showCallConfirmation = false
+                    }
+                ) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    sosError?.let { errorMessage ->
+        AlertDialog(
+            onDismissRequest = {
+                sosError = null
+            },
+            title = {
+                Text("SOS calling unavailable")
+            },
+            text = {
+                Text(errorMessage)
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        sosError = null
+                        selectedTab = HomeTab.Profile
+                    }
+                ) {
+                    Text("Open Profile")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        sosError = null
+                    }
+                ) {
+                    Text("Close")
+                }
+            }
+        )
+    }
+}
+
+private fun maskSosNumber(
+    phoneNumber: String
+): String {
+    if (phoneNumber.length <= 4) {
+        return phoneNumber
+    }
+
+    return "••••••${phoneNumber.takeLast(4)}"
 }
 
 @Composable

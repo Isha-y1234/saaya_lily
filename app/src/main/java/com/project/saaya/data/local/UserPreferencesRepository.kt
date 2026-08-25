@@ -22,6 +22,7 @@ class UserPreferencesRepository(
     private object Keys {
         val FullName = stringPreferencesKey("full_name")
         val PhoneNumber = stringPreferencesKey("phone_number")
+        val SosContactNumber = stringPreferencesKey("sos_contact_number")
 
         val AadhaarVerified =
             booleanPreferencesKey("aadhaar_verified")
@@ -59,6 +60,9 @@ class UserPreferencesRepository(
                     phoneNumber =
                         preferences[Keys.PhoneNumber].orEmpty(),
 
+                    sosContactNumber =
+                        preferences[Keys.SosContactNumber].orEmpty(),
+
                     aadhaarVerified =
                         preferences[Keys.AadhaarVerified] ?: false,
 
@@ -90,6 +94,9 @@ class UserPreferencesRepository(
             preferences[Keys.PhoneNumber] =
                 profile.phoneNumber
 
+            preferences[Keys.SosContactNumber] =
+                profile.sosContactNumber
+
             preferences[Keys.AadhaarVerified] =
                 profile.aadhaarVerified
 
@@ -107,6 +114,15 @@ class UserPreferencesRepository(
 
             preferences[Keys.OnboardingComplete] =
                 profile.onboardingComplete
+        }
+    }
+
+    suspend fun updateSosContact(
+        phoneNumber: String
+    ) {
+        context.saayaDataStore.edit { preferences ->
+            preferences[Keys.SosContactNumber] =
+                phoneNumber
         }
     }
 

@@ -170,8 +170,12 @@ fun SaayaNavHost(
         composable(Routes.Home) {
             HomeScreen(
                 userProfile = currentProfile,
-                onSosClick = {
-                    // Navigate to your SOS screen.
+                onSaveSosContact = { phoneNumber ->
+                    coroutineScope.launch {
+                        repository.updateSosContact(
+                            phoneNumber
+                        )
+                    }
                 },
                 onResetOnboarding = {
                     coroutineScope.launch {

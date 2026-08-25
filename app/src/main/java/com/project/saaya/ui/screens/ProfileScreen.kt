@@ -46,6 +46,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.project.saaya.data.model.UserProfile
+import com.project.saaya.ui.components.SosContactSection
 import com.project.saaya.ui.theme.SaayaBlack
 import com.project.saaya.ui.theme.SaayaBorder
 import com.project.saaya.ui.theme.SaayaEmergencyRed
@@ -58,6 +59,7 @@ import com.project.saaya.ui.theme.SaayaWhite
 fun ProfileScreen(
     profile: UserProfile,
     contentPadding: PaddingValues,
+    onSaveSosContact: (String) -> Unit,
     onResetOnboarding: () -> Unit
 ) {
     var showResetDialog by rememberSaveable {
@@ -126,6 +128,21 @@ fun ProfileScreen(
                 )
             }
         }
+
+        Spacer(Modifier.height(22.dp))
+
+        Text(
+            text = "Emergency contact",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold
+        )
+
+        Spacer(Modifier.height(10.dp))
+
+        SosContactSection(
+            currentNumber = profile.sosContactNumber,
+            onSave = onSaveSosContact
+        )
 
         Spacer(Modifier.height(22.dp))
 
