@@ -7,6 +7,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -19,6 +20,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.project.saaya.ui.components.InformationCard
@@ -37,18 +39,57 @@ fun AadhaarVerificationScreen(
     state: OnboardingState,
     onContinue: () -> Unit
 ) {
-    var showError by rememberSaveable {
+    var showAadhaarError by rememberSaveable {
         mutableStateOf(false)
     }
+
+    val validName =
+        state.fullName.trim().length >= 2
 
     OnboardingScaffold(
         step = 1,
         title = "Verify your identity",
-        subtitle = "A verified identity keeps Saaya's trusted safety network accountable.",
+        subtitle = "Enter your details to create a trusted Saaya profile.",
         primaryButtonText = "Continue to phone verification",
-        primaryButtonEnabled = state.aadhaarVerified,
+        primaryButtonEnabled =
+            validName && state.aadhaarVerified,
         onPrimaryButtonClick = onContinue
     ) {
+        Text(
+            text = "Personal details",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold
+        )
+
+        Spacer(Modifier.height(10.dp))
+
+        SaayaOutlinedTextField(
+            value = state.fullName,
+            onValueChange = { input ->
+                state.fullName = input.take(50)
+            },
+            label = "Full name",
+            placeholder = "As per official ID",
+            supportingText =
+                "This name will appear across your Saaya profile.",
+            isError =
+                state.fullName.isNotEmpty() && !validName,
+            keyboardOptions = KeyboardOptions(
+                capitalization =
+                    KeyboardCapitalization.Words,
+                keyboardType = KeyboardType.Text
+            ),
+            leadingContent = {
+                Icon(
+                    imageVector =
+                        Icons.Outlined.PersonOutline,
+                    contentDescription = null
+                )
+            }
+        )
+
+        Spacer(Modifier.height(22.dp))
+
         InformationCard(
             icon = Icons.Outlined.Badge,
             title = "Verify with Aadhaar",
@@ -64,7 +105,8 @@ fun AadhaarVerificationScreen(
                     } else {
                         SaayaEmergencyRed
                     },
-                    style = MaterialTheme.typography.labelMedium,
+                    style =
+                        MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold
                 )
             }
@@ -75,30 +117,27 @@ fun AadhaarVerificationScreen(
                 color = SaayaTextSecondary
             )
 
-            Spacer(
-                modifier = Modifier.height(16.dp)
-            )
+            Spacer(Modifier.height(16.dp))
 
             SaayaOutlinedTextField(
                 value = state.aadhaarNumber,
                 onValueChange = { input ->
                     state.aadhaarNumber = input
-                        .filter { character ->
-                            character.isDigit()
-                        }
+                        .filter { it.isDigit() }
                         .take(12)
 
                     state.aadhaarVerified = false
-                    showError = false
+                    showAadhaarError = false
                 },
                 label = "Aadhaar number",
                 placeholder = "XXXX XXXX XXXX",
-                isError = showError,
-                supportingText = if (showError) {
-                    "Enter a valid 12-digit Aadhaar number"
-                } else {
-                    "Used only to initiate authorized verification"
-                },
+                isError = showAadhaarError,
+                supportingText =
+                    if (showAadhaarError) {
+                        "Enter a valid 12-digit Aadhaar number"
+                    } else {
+                        "Used only to initiate authorized verification"
+                    },
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Number
                 ),
@@ -110,21 +149,18 @@ fun AadhaarVerificationScreen(
                 }
             )
 
-            Spacer(
-                modifier = Modifier.height(12.dp)
-            )
+            Spacer(Modifier.height(12.dp))
 
             Button(
                 onClick = {
                     if (state.aadhaarNumber.length == 12) {
                         /*
-                         * UI prototype only.
-                         * Replace this with the real authorized
-                         * Aadhaar/KYC verification callback.
+                         * Prototype verification.
+                         * Replace with an authorized KYC callback.
                          */
                         state.aadhaarVerified = true
                     } else {
-                        showError = true
+                        showAadhaarError = true
                     }
                 },
                 modifier = Modifier.fillMaxWidth(),
@@ -144,12 +180,10 @@ fun AadhaarVerificationScreen(
             }
         }
 
-        Spacer(
-            modifier = Modifier.height(16.dp)
-        )
+        Spacer(Modifier.height(16.dp))
 
         SoftNote(
-            text = "Your raw Aadhaar number should never be stored or logged. Connect this screen only to an authorized verification provider."
+            text = "Your raw Aadhaar number is not stored. Only the verification status is saved on this device."
         )
     }
 }

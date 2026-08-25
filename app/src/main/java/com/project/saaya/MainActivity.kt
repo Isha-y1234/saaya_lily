@@ -4,19 +4,31 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.remember
+import com.project.saaya.data.local.UserPreferencesRepository
 import com.project.saaya.navigation.SaayaNavHost
 import com.project.saaya.ui.theme.SaayaTheme
 
 class MainActivity : ComponentActivity() {
 
-    override fun onCreate(savedInstanceState: Bundle?) {
+    override fun onCreate(
+        savedInstanceState: Bundle?
+    ) {
         super.onCreate(savedInstanceState)
 
         enableEdgeToEdge()
 
         setContent {
             SaayaTheme {
-                SaayaNavHost()
+                val repository = remember {
+                    UserPreferencesRepository(
+                        applicationContext
+                    )
+                }
+
+                SaayaNavHost(
+                    repository = repository
+                )
             }
         }
     }

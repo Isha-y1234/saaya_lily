@@ -8,6 +8,8 @@ import androidx.compose.runtime.setValue
 @Stable
 class OnboardingState {
 
+    var fullName by mutableStateOf("")
+
     var aadhaarNumber by mutableStateOf("")
     var aadhaarVerified by mutableStateOf(false)
 

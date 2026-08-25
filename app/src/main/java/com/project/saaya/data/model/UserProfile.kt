@@ -1,0 +1,12 @@
+package com.project.saaya.data.model
+
+data class UserProfile(
+    val fullName: String = "",
+    val phoneNumber: String = "",
+    val aadhaarVerified: Boolean = false,
+    val phoneVerified: Boolean = false,
+    val identifiesAsWoman: Boolean = false,
+    val registerAsVolunteer: Boolean = false,
+    val privacyAccepted: Boolean = false,
+    val onboardingComplete: Boolean = false
+)
