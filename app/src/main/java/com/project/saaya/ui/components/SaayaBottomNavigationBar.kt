@@ -6,8 +6,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.outlined.Groups
-import androidx.compose.material.icons.outlined.Map
+import androidx.compose.material.icons.outlined.HealthAndSafety
+import androidx.compose.material.icons.outlined.HealthAndSafety
 import androidx.compose.material.icons.outlined.NotificationsNone
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
@@ -27,9 +29,9 @@ enum class HomeTab(
     val label: String
 ) {
     Home("Home"),
-    Journey("Journey"),
-    Network("Network"),
-    Alerts("Alerts"),
+    Isolation("Isolation"),
+    InstantGroup("Group"),
+    TrustedCircle("Circle"),
     Profile("Profile")
 }
 
@@ -82,9 +84,9 @@ private fun getTabIcon(
 ): ImageVector {
     return when (tab) {
         HomeTab.Home -> Icons.Filled.Home
-        HomeTab.Journey -> Icons.Outlined.Map
-        HomeTab.Network -> Icons.Outlined.Groups
-        HomeTab.Alerts -> Icons.Outlined.NotificationsNone
+        HomeTab.Isolation -> Icons.Outlined.HealthAndSafety
+        HomeTab.InstantGroup -> Icons.Outlined.Groups
+        HomeTab.TrustedCircle -> Icons.Outlined.Person
         HomeTab.Profile -> Icons.Outlined.PersonOutline
     }
 }
