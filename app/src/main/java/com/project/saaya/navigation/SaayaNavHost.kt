@@ -1,5 +1,6 @@
 package com.project.saaya.navigation
 
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -13,12 +14,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.project.saaya.data.local.UserPreferencesRepository
 import com.project.saaya.data.model.UserProfile
-import com.project.saaya.ui.screens.AadhaarVerificationScreen
-import com.project.saaya.ui.screens.CommunityConfirmationScreen
-import com.project.saaya.ui.screens.HomeScreen
-import com.project.saaya.ui.screens.PhoneVerificationScreen
-import com.project.saaya.ui.screens.SplashScreen
-import com.project.saaya.ui.screens.WelcomeScreen
+import com.project.saaya.ui.screens.*
 import com.project.saaya.ui.state.OnboardingState
 import kotlinx.coroutines.launch
 
@@ -27,7 +23,15 @@ private object Routes {
     const val Aadhaar = "onboarding/aadhaar"
     const val Phone = "onboarding/phone"
     const val Community = "onboarding/community"
+
     const val Home = "home"
+    const val Journey = "journey"
+    const val Network = "network"
+    const val Activity = "activity"
+    const val Profile = "profile"
+
+    const val Chat = "chat"
+    const val TrustedCircle = "trusted_circle"
 }
 
 @Composable
@@ -41,11 +45,6 @@ fun SaayaNavHost(
         mutableStateOf(false)
     }
 
-    /*
-     * Keep displaying the splash until:
-     * 1. its minimum duration has completed, and
-     * 2. local DataStore has loaded.
-     */
     if (!splashFinished || storedProfile == null) {
         SplashScreen(
             onFinished = {
@@ -98,9 +97,7 @@ fun SaayaNavHost(
                     navController.popBackStack()
                 },
                 onContinue = {
-                    navController.navigate(
-                        Routes.Community
-                    )
+                    navController.navigate(Routes.Community)
                 }
             )
         }
@@ -114,52 +111,23 @@ fun SaayaNavHost(
                 onComplete = {
                     val completedProfile =
                         UserProfile(
-                            fullName =
-                                onboardingState.fullName
-                                    .trim(),
-
-                            phoneNumber =
-                                onboardingState.phoneNumber,
-
-                            /*
-                             * Store only verification status,
-                             * never the raw Aadhaar number.
-                             */
-                            aadhaarVerified =
-                                onboardingState
-                                    .aadhaarVerified,
-
-                            phoneVerified =
-                                onboardingState
-                                    .phoneVerified,
-
-                            identifiesAsWoman =
-                                onboardingState
-                                    .identifiesAsWoman,
-
-                            registerAsVolunteer =
-                                onboardingState
-                                    .registerAsVolunteer,
-
-                            privacyAccepted =
-                                onboardingState
-                                    .privacyAccepted,
-
+                            fullName = onboardingState.fullName.trim(),
+                            phoneNumber = onboardingState.phoneNumber,
+                            aadhaarVerified = onboardingState.aadhaarVerified,
+                            phoneVerified = onboardingState.phoneVerified,
+                            identifiesAsWoman = onboardingState.identifiesAsWoman,
+                            registerAsVolunteer = onboardingState.registerAsVolunteer,
+                            privacyAccepted = onboardingState.privacyAccepted,
                             onboardingComplete = true
                         )
 
                     coroutineScope.launch {
-                        repository.saveUserProfile(
-                            completedProfile
-                        )
+                        repository.saveUserProfile(completedProfile)
 
-                        navController.navigate(
-                            Routes.Home
-                        ) {
+                        navController.navigate(Routes.Home) {
                             popUpTo(Routes.Welcome) {
                                 inclusive = true
                             }
-
                             launchSingleTop = true
                         }
                     }
@@ -170,29 +138,95 @@ fun SaayaNavHost(
         composable(Routes.Home) {
             HomeScreen(
                 userProfile = currentProfile,
+                onJourneyClick = { navController.navigate(Routes.Journey) { launchSingleTop = true } },
+                onNetworkClick = { navController.navigate(Routes.Network) { launchSingleTop = true } },
+                onActivityClick = { navController.navigate(Routes.Activity) { launchSingleTop = true } },
+                onProfileClick = { navController.navigate(Routes.Profile) { launchSingleTop = true } },
+                onChatClick = { navController.navigate(Routes.Chat) },
+                onTrustedCircleClick = { navController.navigate(Routes.TrustedCircle) },
                 onSaveSosContact = { phoneNumber ->
                     coroutineScope.launch {
-                        repository.updateSosContact(
-                            phoneNumber
-                        )
+                        repository.updateSosContact(phoneNumber)
                     }
                 },
                 onResetOnboarding = {
                     coroutineScope.launch {
                         repository.clearUserData()
-
-                        navController.navigate(
-                            Routes.Welcome
-                        ) {
-                            popUpTo(Routes.Home) {
-                                inclusive = true
-                            }
-
+                        navController.navigate(Routes.Welcome) {
+                            popUpTo(0) { inclusive = true }
                             launchSingleTop = true
                         }
                     }
                 }
             )
+        }
+
+        composable(Routes.Journey) {
+            JourneyScreen(
+                userProfile = currentProfile,
+                onHomeClick = { navController.navigate(Routes.Home) { launchSingleTop = true } },
+                onNetworkClick = { navController.navigate(Routes.Network) { launchSingleTop = true } },
+                onActivityClick = { navController.navigate(Routes.Activity) { launchSingleTop = true } },
+                onProfileClick = { navController.navigate(Routes.Profile) { launchSingleTop = true } },
+                onTrustedCircleClick = { navController.navigate(Routes.TrustedCircle) },
+                onChatClick = { navController.navigate(Routes.Chat) }
+            )
+        }
+
+        composable(Routes.Network) {
+            NetworkScreen(
+                onHomeClick = { navController.navigate(Routes.Home) { launchSingleTop = true } },
+                onJourneyClick = { navController.navigate(Routes.Journey) { launchSingleTop = true } },
+                onActivityClick = { navController.navigate(Routes.Activity) { launchSingleTop = true } },
+                onProfileClick = { navController.navigate(Routes.Profile) { launchSingleTop = true } },
+                onTrustedCircleClick = { navController.navigate(Routes.TrustedCircle) },
+                onChatClick = { navController.navigate(Routes.Chat) }
+            )
+        }
+
+        composable(Routes.Activity) {
+            ActivityScreen(
+                onHomeClick = { navController.navigate(Routes.Home) { launchSingleTop = true } },
+                onJourneyClick = { navController.navigate(Routes.Journey) { launchSingleTop = true } },
+                onNetworkClick = { navController.navigate(Routes.Network) { launchSingleTop = true } },
+                onProfileClick = { navController.navigate(Routes.Profile) { launchSingleTop = true } },
+                onTrustedCircleClick = { navController.navigate(Routes.TrustedCircle) },
+                onChatClick = { navController.navigate(Routes.Chat) }
+            )
+        }
+
+        composable(Routes.Profile) {
+            ProfileScreen(
+                profile = currentProfile,
+                onHomeClick = { navController.navigate(Routes.Home) { launchSingleTop = true } },
+                onJourneyClick = { navController.navigate(Routes.Journey) { launchSingleTop = true } },
+                onNetworkClick = { navController.navigate(Routes.Network) { launchSingleTop = true } },
+                onActivityClick = { navController.navigate(Routes.Activity) { launchSingleTop = true } },
+                onTrustedCircleClick = { navController.navigate(Routes.TrustedCircle) },
+                onChatClick = { navController.navigate(Routes.Chat) },
+                onSaveSosContact = { phoneNumber ->
+                    coroutineScope.launch {
+                        repository.updateSosContact(phoneNumber)
+                    }
+                },
+                onResetOnboarding = {
+                    coroutineScope.launch {
+                        repository.clearUserData()
+                        navController.navigate(Routes.Welcome) {
+                            popUpTo(0) { inclusive = true }
+                            launchSingleTop = true
+                        }
+                    }
+                }
+            )
+        }
+
+        composable(Routes.Chat) {
+            InstantGroupScreen(onBack = { navController.popBackStack() })
+        }
+
+        composable(Routes.TrustedCircle) {
+            TrustedCircleScreen(onBack = { navController.popBackStack() })
         }
     }
 }

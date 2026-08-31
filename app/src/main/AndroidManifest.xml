@@ -20,7 +20,7 @@
 
         <meta-data
             android:name="com.google.android.geo.API_KEY"
-            android:value="${MAPS_API_KEY}" />
+            android:value="AIzaSyCbgsaIr3xmnxR8qS4FxXn7q2N2GotORtU" />
         <receiver
             android:name=".ui.screens.JourneyCheckInReceiver"
             android:exported="false" />

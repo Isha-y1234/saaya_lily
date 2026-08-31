@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -23,8 +24,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CenterAlignedTopAppBar
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -33,7 +32,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,7 +46,6 @@ import com.project.saaya.ui.theme.SaayaSurface
 import com.project.saaya.ui.theme.SaayaTextSecondary
 import com.project.saaya.ui.theme.SaayaWhite
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OnboardingScaffold(
     step: Int,
@@ -64,33 +61,37 @@ fun OnboardingScaffold(
         modifier = Modifier.fillMaxSize(),
         containerColor = SaayaWhite,
         topBar = {
-            CenterAlignedTopAppBar(
-                title = {
-                    Text(
-                        text = "Saaya",
-                        fontSize = 19.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                },
-                navigationIcon = {
+            Surface(
+                color = SaayaWhite
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .height(64.dp)
+                ) {
                     if (onBack != null) {
                         IconButton(
-                            onClick = onBack
+                            onClick = onBack,
+                            modifier = Modifier.align(Alignment.CenterStart)
                         ) {
                             Icon(
-                                imageVector =
-                                    Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Back"
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Back",
+                                tint = SaayaBlack
                             )
                         }
                     }
-                },
-                // Removed manual windowInsets override to use default which handles status bar and notch correctly
-                colors =
-                    TopAppBarDefaults.centerAlignedTopAppBarColors(
-                        containerColor = SaayaWhite
+
+                    Text(
+                        text = "Saaya",
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = SaayaBlack,
+                        modifier = Modifier.align(Alignment.Center)
                     )
-            )
+                }
+            }
         },
         bottomBar = {
             Surface(

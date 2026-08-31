@@ -29,6 +29,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -46,6 +47,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.project.saaya.data.model.UserProfile
+import com.project.saaya.ui.components.HomeTab
+import com.project.saaya.ui.components.SaayaBottomNavigationBar
+import com.project.saaya.ui.components.SaayaTopBar
+import com.project.saaya.ui.components.SmallSosButton
 import com.project.saaya.ui.components.SosContactSection
 import com.project.saaya.ui.theme.SaayaBlack
 import com.project.saaya.ui.theme.SaayaBorder
@@ -58,7 +63,12 @@ import com.project.saaya.ui.theme.SaayaWhite
 @Composable
 fun ProfileScreen(
     profile: UserProfile,
-    contentPadding: PaddingValues,
+    onHomeClick: () -> Unit,
+    onJourneyClick: () -> Unit,
+    onNetworkClick: () -> Unit,
+    onActivityClick: () -> Unit,
+    onTrustedCircleClick: () -> Unit,
+    onChatClick: () -> Unit,
     onSaveSosContact: (String) -> Unit,
     onResetOnboarding: () -> Unit
 ) {
@@ -66,225 +76,255 @@ fun ProfileScreen(
         mutableStateOf(false)
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(contentPadding)
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp)
-            .padding(
-                top = 18.dp,
-                bottom = 100.dp
-            )
-    ) {
-        Text(
-            text = "Profile",
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Bold
-        )
-
-        Spacer(Modifier.height(24.dp))
-
-        ProfileHeader(profile)
-
-        Spacer(Modifier.height(24.dp))
-
-        Text(
-            text = "Personal details",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold
-        )
-
-        Spacer(Modifier.height(10.dp))
-
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp),
-            color = SaayaWhite,
-            border = BorderStroke(
-                width = 1.dp,
-                color = SaayaBorder
-            )
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp)
-            ) {
-                ProfileDetailRow(
-                    icon = Icons.Outlined.Badge,
-                    label = "Full name",
-                    value = profile.fullName.ifBlank {
-                        "Not provided"
+    Scaffold(
+        bottomBar = {
+            SaayaBottomNavigationBar(
+                selectedTab = HomeTab.Profile,
+                onTabSelected = { tab ->
+                    when (tab) {
+                        HomeTab.Home -> onHomeClick()
+                        HomeTab.Journey -> onJourneyClick()
+                        HomeTab.Network -> onNetworkClick()
+                        HomeTab.Activity -> onActivityClick()
+                        HomeTab.Profile -> Unit
                     }
-                )
-
-                ProfileDivider()
-
-                ProfileDetailRow(
-                    icon = Icons.Outlined.PhoneAndroid,
-                    label = "Phone number",
-                    value = maskPhoneNumber(
-                        profile.phoneNumber
-                    )
-                )
-            }
+                }
+            )
+        },
+        floatingActionButton = {
+            SmallSosButton(
+                onClick = { /* SOS trigger */ }
+            )
         }
-
-        Spacer(Modifier.height(22.dp))
-
-        Text(
-            text = "Emergency contact",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold
-        )
-
-        Spacer(Modifier.height(10.dp))
-
-        SosContactSection(
-            currentNumber = profile.sosContactNumber,
-            onSave = onSaveSosContact
-        )
-
-        Spacer(Modifier.height(22.dp))
-
-        Text(
-            text = "Verification",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold
-        )
-
-        Spacer(Modifier.height(10.dp))
-
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp),
-            color = SaayaWhite,
-            border = BorderStroke(
-                width = 1.dp,
-                color = SaayaBorder
-            )
+    ) { contentPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(contentPadding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp)
+                .padding(
+                    top = 18.dp,
+                    bottom = 20.dp
+                )
         ) {
-            Column(
-                modifier = Modifier.padding(16.dp)
+            SaayaTopBar(
+                onTrustedCircleClick = onTrustedCircleClick,
+                onChatClick = onChatClick
+            )
+
+            Spacer(Modifier.height(20.dp))
+
+            Text(
+                text = "PROFILE",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                color = SaayaBlack
+            )
+
+            Spacer(Modifier.height(24.dp))
+
+            ProfileHeader(profile)
+
+            Spacer(Modifier.height(24.dp))
+
+            Text(
+                text = "Personal details",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+
+            Spacer(Modifier.height(10.dp))
+
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                color = SaayaWhite,
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = SaayaBorder
+                )
             ) {
-                ProfileDetailRow(
-                    icon = Icons.Outlined.Badge,
-                    label = "Aadhaar verification",
-                    value = verificationText(
-                        profile.aadhaarVerified
-                    ),
-                    valueColor = verificationColor(
-                        profile.aadhaarVerified
+                Column(
+                    modifier = Modifier.padding(16.dp)
+                ) {
+                    ProfileDetailRow(
+                        icon = Icons.Outlined.Badge,
+                        label = "Full name",
+                        value = profile.fullName.ifBlank {
+                            "Not provided"
+                        }
                     )
-                )
 
-                ProfileDivider()
+                    ProfileDivider()
 
-                ProfileDetailRow(
-                    icon = Icons.Outlined.PhoneAndroid,
-                    label = "Phone verification",
-                    value = verificationText(
-                        profile.phoneVerified
-                    ),
-                    valueColor = verificationColor(
-                        profile.phoneVerified
+                    ProfileDetailRow(
+                        icon = Icons.Outlined.PhoneAndroid,
+                        label = "Phone number",
+                        value = maskPhoneNumber(
+                            profile.phoneNumber
+                        )
                     )
+                }
+            }
+
+            Spacer(Modifier.height(22.dp))
+
+            Text(
+                text = "Emergency contact",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+
+            Spacer(Modifier.height(10.dp))
+
+            SosContactSection(
+                currentNumber = profile.sosContactNumber,
+                onSave = onSaveSosContact
+            )
+
+            Spacer(Modifier.height(22.dp))
+
+            Text(
+                text = "Verification",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+
+            Spacer(Modifier.height(10.dp))
+
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                color = SaayaWhite,
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = SaayaBorder
                 )
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp)
+                ) {
+                    ProfileDetailRow(
+                        icon = Icons.Outlined.Badge,
+                        label = "Aadhaar verification",
+                        value = verificationText(
+                            profile.aadhaarVerified
+                        ),
+                        valueColor = verificationColor(
+                            profile.aadhaarVerified
+                        )
+                    )
 
-                ProfileDivider()
+                    ProfileDivider()
 
-                ProfileDetailRow(
-                    icon = Icons.Outlined.Groups,
-                    label = "Community",
-                    value = if (profile.identifiesAsWoman) {
-                        "Women-only member"
-                    } else {
-                        "Not confirmed"
-                    }
-                )
+                    ProfileDetailRow(
+                        icon = Icons.Outlined.PhoneAndroid,
+                        label = "Phone verification",
+                        value = verificationText(
+                            profile.phoneVerified
+                        ),
+                        valueColor = verificationColor(
+                            profile.phoneVerified
+                        )
+                    )
 
-                ProfileDivider()
+                    ProfileDivider()
 
-                ProfileDetailRow(
-                    icon =
+                    ProfileDetailRow(
+                        icon = Icons.Outlined.Groups,
+                        label = "Community",
+                        value = if (profile.identifiesAsWoman) {
+                            "Women-only member"
+                        } else {
+                            "Not confirmed"
+                        }
+                    )
+
+                    ProfileDivider()
+
+                    ProfileDetailRow(
+                        icon =
                         Icons.Outlined.VolunteerActivism,
-                    label = "Volunteer status",
-                    value =
+                        label = "Volunteer status",
+                        value =
                         if (profile.registerAsVolunteer) {
                             "Registered"
                         } else {
                             "Standard member"
                         }
-                )
+                    )
 
-                ProfileDivider()
+                    ProfileDivider()
 
-                ProfileDetailRow(
-                    icon = Icons.Outlined.PrivacyTip,
-                    label = "Privacy consent",
-                    value =
+                    ProfileDetailRow(
+                        icon = Icons.Outlined.PrivacyTip,
+                        label = "Privacy consent",
+                        value =
                         if (profile.privacyAccepted) {
                             "Accepted"
                         } else {
                             "Not accepted"
                         },
-                    valueColor =
+                        valueColor =
                         if (profile.privacyAccepted) {
                             SaayaSuccessGreen
                         } else {
                             SaayaEmergencyRed
                         }
-                )
+                    )
+                }
             }
-        }
 
-        Spacer(Modifier.height(22.dp))
+            Spacer(Modifier.height(22.dp))
 
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp),
-            color = SaayaSurface
-        ) {
-            Row(
-                modifier = Modifier.padding(14.dp),
-                verticalAlignment = Alignment.Top
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                color = SaayaSurface
             ) {
-                Icon(
-                    imageVector = Icons.Outlined.PrivacyTip,
-                    contentDescription = null,
-                    tint = SaayaBlack,
-                    modifier = Modifier.size(20.dp)
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.PrivacyTip,
+                        contentDescription = null,
+                        tint = SaayaBlack,
+                        modifier = Modifier.size(20.dp)
+                    )
+
+                    Spacer(Modifier.width(10.dp))
+
+                    Text(
+                        text = "Your basic profile is stored locally on this device. Raw Aadhaar and OTP information are never saved.",
+                        color = SaayaTextSecondary,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(18.dp))
+
+            OutlinedButton(
+                onClick = {
+                    showResetDialog = true
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp),
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = SaayaEmergencyRed
                 )
-
-                Spacer(Modifier.width(10.dp))
-
+            ) {
                 Text(
-                    text = "Your basic profile is stored locally on this device. Raw Aadhaar and OTP information are never saved.",
-                    color = SaayaTextSecondary,
-                    style = MaterialTheme.typography.bodySmall
+                    text = "Reset onboarding and sign out",
+                    color = SaayaEmergencyRed,
+                    fontWeight = FontWeight.SemiBold
                 )
             }
-        }
-
-        Spacer(Modifier.height(18.dp))
-
-        OutlinedButton(
-            onClick = {
-                showResetDialog = true
-            },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(50.dp),
-            shape = RoundedCornerShape(12.dp),
-            border = BorderStroke(
-                width = 1.dp,
-                color = SaayaEmergencyRed
-            )
-        ) {
-            Text(
-                text = "Reset onboarding and sign out",
-                color = SaayaEmergencyRed,
-                fontWeight = FontWeight.SemiBold
-            )
         }
     }
 
@@ -372,7 +412,7 @@ private fun ProfileHeader(
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement =
-                Arrangement.spacedBy(5.dp)
+            Arrangement.spacedBy(5.dp)
         ) {
             Icon(
                 imageVector = Icons.Filled.Shield,

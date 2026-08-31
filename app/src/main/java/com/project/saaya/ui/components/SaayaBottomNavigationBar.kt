@@ -1,92 +1,130 @@
 package com.project.saaya.ui.components
 
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.outlined.Groups
-import androidx.compose.material.icons.outlined.HealthAndSafety
-import androidx.compose.material.icons.outlined.HealthAndSafety
-import androidx.compose.material.icons.outlined.NotificationsNone
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.outlined.PersonOutline
+import androidx.compose.material.icons.outlined.Route
 import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.project.saaya.ui.theme.SaayaBlack
+import com.project.saaya.ui.theme.SaayaEmergencyRed
 import com.project.saaya.ui.theme.SaayaTextSecondary
 import com.project.saaya.ui.theme.SaayaWhite
-
-enum class HomeTab(
-    val label: String
-) {
-    Home("Home"),
-    Isolation("Isolation"),
-    InstantGroup("Group"),
-    TrustedCircle("Circle"),
-    Profile("Profile")
-}
 
 @Composable
 fun SaayaBottomNavigationBar(
     selectedTab: HomeTab,
     onTabSelected: (HomeTab) -> Unit
 ) {
-    NavigationBar(
-        modifier = Modifier
-            .navigationBarsPadding()
-            .height(80.dp),
-        containerColor = SaayaWhite,
-        tonalElevation = 8.dp
-    ) {
-        HomeTab.entries.forEach { tab ->
+    val items = listOf(
+        Triple(HomeTab.Home, Icons.Outlined.Home, "Home"),
+        Triple(HomeTab.Journey, Icons.Outlined.Route, "Journey"),
+        Triple(HomeTab.Network, Icons.Outlined.Map, "Network"),
+        Triple(HomeTab.Activity, Icons.Outlined.History, "Activity"),
+        Triple(HomeTab.Profile, Icons.Outlined.Person, "Profile")
+    )
 
-            NavigationBarItem(
-                selected = selectedTab == tab,
-                onClick = {
-                    onTabSelected(tab)
-                },
-                icon = {
-                    Icon(
-                        imageVector = getTabIcon(tab),
-                        contentDescription = tab.label,
-                        modifier = Modifier.size(21.dp)
-                    )
-                },
-                label = {
+    Surface(
+        color = SaayaWhite,
+        shadowElevation = 8.dp
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(
+                    horizontal = 8.dp,
+                    vertical = 7.dp
+                ),
+            horizontalArrangement = Arrangement.SpaceEvenly
+        ) {
+            items.forEach { (tab, icon, label) ->
+                val selected = selectedTab == tab
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(vertical = 2.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    IconButton(
+                        onClick = {
+                            onTabSelected(tab)
+                        },
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = label,
+                            tint = if (selected) {
+                                SaayaBlack
+                            } else {
+                                SaayaTextSecondary
+                            },
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
+
                     Text(
-                        text = tab.label,
+                        text = label,
+                        color = if (selected) {
+                            SaayaBlack
+                        } else {
+                            SaayaTextSecondary
+                        },
                         fontSize = 10.sp
                     )
-                },
-                colors = NavigationBarItemDefaults.colors(
-                    selectedIconColor = SaayaBlack,
-                    selectedTextColor = SaayaBlack,
-                    indicatorColor = SaayaWhite,
-                    unselectedIconColor = SaayaTextSecondary,
-                    unselectedTextColor = SaayaTextSecondary
-                )
-            )
+                }
+            }
         }
     }
 }
 
-private fun getTabIcon(
-    tab: HomeTab
-): ImageVector {
-    return when (tab) {
-        HomeTab.Home -> Icons.Filled.Home
-        HomeTab.Isolation -> Icons.Outlined.HealthAndSafety
-        HomeTab.InstantGroup -> Icons.Outlined.Groups
-        HomeTab.TrustedCircle -> Icons.Outlined.Person
-        HomeTab.Profile -> Icons.Outlined.PersonOutline
+@Composable
+fun SmallSosButton(
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.size(56.dp),
+        shape = CircleShape,
+        color = SaayaWhite,
+        border = BorderStroke(
+            2.dp,
+            SaayaEmergencyRed
+        ),
+        shadowElevation = 6.dp
+    ) {
+        Box(
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                "SOS",
+                color = SaayaEmergencyRed,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Black
+            )
+        }
     }
 }
