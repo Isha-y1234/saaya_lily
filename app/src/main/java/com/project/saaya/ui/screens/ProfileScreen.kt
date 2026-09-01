@@ -1,10 +1,8 @@
 package com.project.saaya.ui.screens
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,6 +23,7 @@ import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.PrivacyTip
 import androidx.compose.material.icons.outlined.VolunteerActivism
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FabPosition
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -52,6 +51,7 @@ import com.project.saaya.ui.components.SaayaBottomNavigationBar
 import com.project.saaya.ui.components.SaayaTopBar
 import com.project.saaya.ui.components.SmallSosButton
 import com.project.saaya.ui.components.SosContactSection
+import com.project.saaya.ui.sos.rememberSosCallAction
 import com.project.saaya.ui.theme.SaayaBlack
 import com.project.saaya.ui.theme.SaayaBorder
 import com.project.saaya.ui.theme.SaayaEmergencyRed
@@ -72,11 +72,25 @@ fun ProfileScreen(
     onSaveSosContact: (String) -> Unit,
     onResetOnboarding: () -> Unit
 ) {
+
     var showResetDialog by rememberSaveable {
         mutableStateOf(false)
     }
 
+    var sosError by rememberSaveable {
+        mutableStateOf<String?>(null)
+    }
+
+    val callSosContact = rememberSosCallAction(
+        phoneNumber = profile.sosContactNumber,
+        onError = {
+            sosError = it
+        }
+    )
+
     Scaffold(
+        containerColor = SaayaWhite,
+
         bottomBar = {
             SaayaBottomNavigationBar(
                 selectedTab = HomeTab.Profile,
@@ -91,29 +105,47 @@ fun ProfileScreen(
                 }
             )
         },
+
         floatingActionButton = {
             SmallSosButton(
-                onClick = { /* SOS trigger */ }
+                onClick = {
+                    callSosContact()
+                }
             )
-        }
+        },
+
+        floatingActionButtonPosition = FabPosition.Start
+
     ) { contentPadding ->
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(contentPadding)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp)
+                .verticalScroll(
+                    rememberScrollState()
+                )
                 .padding(
-                    top = 18.dp,
-                    bottom = 20.dp
+                    horizontal = 16.dp
+                )
+                .padding(
+                    top = 28.dp,
+                    bottom = 24.dp
                 )
         ) {
+
+            /*
+             * TOP BANNER
+             */
+
             SaayaTopBar(
                 onTrustedCircleClick = onTrustedCircleClick,
                 onChatClick = onChatClick
             )
 
-            Spacer(Modifier.height(20.dp))
+            Spacer(
+                Modifier.height(22.dp)
+            )
 
             Text(
                 text = "PROFILE",
@@ -122,32 +154,174 @@ fun ProfileScreen(
                 color = SaayaBlack
             )
 
-            Spacer(Modifier.height(24.dp))
-
-            ProfileHeader(profile)
-
-            Spacer(Modifier.height(24.dp))
-
-            Text(
-                text = "Personal details",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
+            Spacer(
+                Modifier.height(20.dp)
             )
 
-            Spacer(Modifier.height(10.dp))
+            /*
+             * PROFILE HERO
+             */
 
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                color = SaayaWhite,
+
+                shape = RoundedCornerShape(20.dp),
+
+                color = Color(0xFFF8F6F8),
+
                 border = BorderStroke(
-                    width = 1.dp,
-                    color = SaayaBorder
+                    1.dp,
+                    Color(0xFFEAE5EA)
                 )
             ) {
+
+                Column(
+                    modifier = Modifier.padding(
+                        vertical = 22.dp,
+                        horizontal = 18.dp
+                    ),
+
+                    horizontalAlignment =
+                        Alignment.CenterHorizontally
+                ) {
+
+                    Surface(
+                        modifier = Modifier.size(82.dp),
+
+                        shape = CircleShape,
+
+                        color = Color(0xFF343333)
+                    ) {
+
+                        Box(
+                            contentAlignment =
+                                Alignment.Center
+                        ) {
+
+                            Text(
+                                text = profile.fullName
+                                    .trim()
+                                    .firstOrNull()
+                                    ?.uppercase()
+                                    ?: "S",
+
+                                color = SaayaWhite,
+
+                                fontSize = 31.sp,
+
+                                fontWeight =
+                                    FontWeight.Bold
+                            )
+                        }
+                    }
+
+                    Spacer(
+                        Modifier.height(13.dp)
+                    )
+
+                    Text(
+                        text = profile.fullName.ifBlank {
+                            "Saaya User"
+                        },
+
+                        fontSize = 20.sp,
+
+                        fontWeight = FontWeight.Bold,
+
+                        color = SaayaBlack,
+
+                        textAlign = TextAlign.Center
+                    )
+
+                    Spacer(
+                        Modifier.height(6.dp)
+                    )
+
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+
+                        color = Color(0xFFEFF4F0)
+                    ) {
+
+                        Row(
+                            modifier = Modifier.padding(
+                                horizontal = 11.dp,
+                                vertical = 6.dp
+                            ),
+
+                            verticalAlignment =
+                                Alignment.CenterVertically
+                        ) {
+
+                            Icon(
+                                imageVector =
+                                    Icons.Filled.Shield,
+
+                                contentDescription =
+                                    null,
+
+                                tint =
+                                    SaayaSuccessGreen,
+
+                                modifier =
+                                    Modifier.size(15.dp)
+                            )
+
+                            Spacer(
+                                Modifier.width(5.dp)
+                            )
+
+                            Text(
+                                text =
+                                    "Verified Saaya member",
+
+                                color =
+                                    SaayaSuccessGreen,
+
+                                fontSize = 9.sp,
+
+                                fontWeight =
+                                    FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(
+                Modifier.height(24.dp)
+            )
+
+            /*
+             * PERSONAL DETAILS
+             */
+
+            SectionTitle(
+                title = "Personal details",
+                subtitle = "Your basic account information"
+            )
+
+            Spacer(
+                Modifier.height(10.dp)
+            )
+
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+
+                shape = RoundedCornerShape(16.dp),
+
+                color = SaayaWhite,
+
+                border = BorderStroke(
+                    1.dp,
+                    SaayaBorder
+                )
+            ) {
+
                 Column(
                     modifier = Modifier.padding(16.dp)
                 ) {
+
                     ProfileDetailRow(
                         icon = Icons.Outlined.Badge,
                         label = "Full name",
@@ -168,52 +342,72 @@ fun ProfileScreen(
                 }
             }
 
-            Spacer(Modifier.height(22.dp))
-
-            Text(
-                text = "Emergency contact",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
+            Spacer(
+                Modifier.height(22.dp)
             )
 
-            Spacer(Modifier.height(10.dp))
+            /*
+             * EMERGENCY CONTACT
+             */
+
+            SectionTitle(
+                title = "Emergency contact",
+                subtitle = "Used when you trigger SOS"
+            )
+
+            Spacer(
+                Modifier.height(10.dp)
+            )
 
             SosContactSection(
                 currentNumber = profile.sosContactNumber,
                 onSave = onSaveSosContact
             )
 
-            Spacer(Modifier.height(22.dp))
-
-            Text(
-                text = "Verification",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
+            Spacer(
+                Modifier.height(22.dp)
             )
 
-            Spacer(Modifier.height(10.dp))
+            /*
+             * VERIFICATION
+             */
+
+            SectionTitle(
+                title = "Verification",
+                subtitle = "Your Saaya account status"
+            )
+
+            Spacer(
+                Modifier.height(10.dp)
+            )
 
             Surface(
                 modifier = Modifier.fillMaxWidth(),
+
                 shape = RoundedCornerShape(16.dp),
+
                 color = SaayaWhite,
+
                 border = BorderStroke(
-                    width = 1.dp,
-                    color = SaayaBorder
+                    1.dp,
+                    SaayaBorder
                 )
             ) {
+
                 Column(
                     modifier = Modifier.padding(16.dp)
                 ) {
+
                     ProfileDetailRow(
                         icon = Icons.Outlined.Badge,
                         label = "Aadhaar verification",
                         value = verificationText(
                             profile.aadhaarVerified
                         ),
-                        valueColor = verificationColor(
-                            profile.aadhaarVerified
-                        )
+                        valueColor =
+                            verificationColor(
+                                profile.aadhaarVerified
+                            )
                     )
 
                     ProfileDivider()
@@ -224,9 +418,10 @@ fun ProfileScreen(
                         value = verificationText(
                             profile.phoneVerified
                         ),
-                        valueColor = verificationColor(
-                            profile.phoneVerified
-                        )
+                        valueColor =
+                            verificationColor(
+                                profile.phoneVerified
+                            )
                     )
 
                     ProfileDivider()
@@ -234,202 +429,361 @@ fun ProfileScreen(
                     ProfileDetailRow(
                         icon = Icons.Outlined.Groups,
                         label = "Community",
-                        value = if (profile.identifiesAsWoman) {
-                            "Women-only member"
-                        } else {
-                            "Not confirmed"
-                        }
+                        value =
+                            if (profile.identifiesAsWoman) {
+                                "Women-only member"
+                            } else {
+                                "Not confirmed"
+                            }
                     )
 
                     ProfileDivider()
 
                     ProfileDetailRow(
                         icon =
-                        Icons.Outlined.VolunteerActivism,
+                            Icons.Outlined.VolunteerActivism,
                         label = "Volunteer status",
                         value =
-                        if (profile.registerAsVolunteer) {
-                            "Registered"
-                        } else {
-                            "Standard member"
-                        }
+                            if (profile.registerAsVolunteer) {
+                                "Registered"
+                            } else {
+                                "Standard member"
+                            }
                     )
 
                     ProfileDivider()
 
                     ProfileDetailRow(
-                        icon = Icons.Outlined.PrivacyTip,
+                        icon =
+                            Icons.Outlined.PrivacyTip,
                         label = "Privacy consent",
                         value =
-                        if (profile.privacyAccepted) {
-                            "Accepted"
-                        } else {
-                            "Not accepted"
-                        },
+                            if (profile.privacyAccepted) {
+                                "Accepted"
+                            } else {
+                                "Not accepted"
+                            },
                         valueColor =
-                        if (profile.privacyAccepted) {
-                            SaayaSuccessGreen
-                        } else {
-                            SaayaEmergencyRed
-                        }
+                            if (profile.privacyAccepted) {
+                                SaayaSuccessGreen
+                            } else {
+                                SaayaEmergencyRed
+                            }
                     )
                 }
             }
 
-            Spacer(Modifier.height(22.dp))
+            Spacer(
+                Modifier.height(22.dp)
+            )
+
+            /*
+             * PRIVACY CARD
+             */
 
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp),
-                color = SaayaSurface
+
+                shape = RoundedCornerShape(16.dp),
+
+                color = Color(0xFFF7F7F5),
+
+                border = BorderStroke(
+                    1.dp,
+                    Color(0xFFE9E8E4)
+                )
             ) {
+
                 Row(
-                    modifier = Modifier.padding(14.dp),
-                    verticalAlignment = Alignment.Top
+                    modifier = Modifier.padding(15.dp),
+
+                    verticalAlignment =
+                        Alignment.Top
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.PrivacyTip,
-                        contentDescription = null,
-                        tint = SaayaBlack,
-                        modifier = Modifier.size(20.dp)
+
+                    Surface(
+                        modifier = Modifier.size(38.dp),
+
+                        shape = CircleShape,
+
+                        color = Color(0xFFEDEDE8)
+                    ) {
+
+                        Box(
+                            contentAlignment =
+                                Alignment.Center
+                        ) {
+
+                            Icon(
+                                imageVector =
+                                    Icons.Outlined.PrivacyTip,
+
+                                contentDescription =
+                                    null,
+
+                                tint =
+                                    Color(0xFF73736D),
+
+                                modifier =
+                                    Modifier.size(19.dp)
+                            )
+                        }
+                    }
+
+                    Spacer(
+                        Modifier.width(11.dp)
                     )
 
-                    Spacer(Modifier.width(10.dp))
+                    Column(
+                        modifier =
+                            Modifier.weight(1f)
+                    ) {
 
-                    Text(
-                        text = "Your basic profile is stored locally on this device. Raw Aadhaar and OTP information are never saved.",
-                        color = SaayaTextSecondary,
-                        style = MaterialTheme.typography.bodySmall
-                    )
+                        Text(
+                            text =
+                                "Your privacy matters",
+
+                            fontSize = 11.sp,
+
+                            fontWeight =
+                                FontWeight.SemiBold,
+
+                            color =
+                                SaayaBlack
+                        )
+
+                        Spacer(
+                            Modifier.height(4.dp)
+                        )
+
+                        Text(
+                            text =
+                                "Your basic profile is stored locally on this device. Raw Aadhaar and OTP information are never saved.",
+
+                            color =
+                                SaayaTextSecondary,
+
+                            style =
+                                MaterialTheme.typography.bodySmall,
+
+                            lineHeight = 15.sp
+                        )
+                    }
                 }
             }
 
-            Spacer(Modifier.height(18.dp))
+            Spacer(
+                Modifier.height(22.dp)
+            )
+
+            /*
+             * RESET
+             */
+
+            Text(
+                text = "ACCOUNT",
+
+                fontSize = 10.sp,
+
+                fontWeight = FontWeight.Bold,
+
+                color = SaayaTextSecondary
+            )
+
+            Spacer(
+                Modifier.height(9.dp)
+            )
 
             OutlinedButton(
                 onClick = {
                     showResetDialog = true
                 },
+
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(50.dp),
-                shape = RoundedCornerShape(12.dp),
+
+                shape =
+                    RoundedCornerShape(13.dp),
+
                 border = BorderStroke(
                     width = 1.dp,
-                    color = SaayaEmergencyRed
+                    color = SaayaEmergencyRed.copy(
+                        alpha = 0.65f
+                    )
                 )
             ) {
+
                 Text(
-                    text = "Reset onboarding and sign out",
-                    color = SaayaEmergencyRed,
-                    fontWeight = FontWeight.SemiBold
+                    text =
+                        "Reset onboarding and sign out",
+
+                    color =
+                        SaayaEmergencyRed,
+
+                    fontWeight =
+                        FontWeight.SemiBold,
+
+                    fontSize = 12.sp
                 )
             }
+
+            Spacer(
+                Modifier.height(12.dp)
+            )
+
+            Text(
+                text =
+                    "You can complete onboarding again after signing out.",
+
+                modifier =
+                    Modifier.fillMaxWidth(),
+
+                textAlign =
+                    TextAlign.Center,
+
+                fontSize = 8.sp,
+
+                color =
+                    SaayaTextSecondary
+            )
+
+            Spacer(
+                Modifier.height(20.dp)
+            )
         }
     }
 
+    /*
+     * RESET DIALOG
+     */
+
     if (showResetDialog) {
+
         AlertDialog(
+
             onDismissRequest = {
                 showResetDialog = false
             },
+
             title = {
-                Text("Reset your Saaya profile?")
+                Text(
+                    "Reset your Saaya profile?"
+                )
             },
+
             text = {
                 Text(
                     "Your locally stored name, phone number and onboarding preferences will be removed."
                 )
             },
+
             confirmButton = {
+
                 TextButton(
                     onClick = {
+
                         showResetDialog = false
+
                         onResetOnboarding()
                     }
                 ) {
+
                     Text(
                         text = "Reset",
-                        color = SaayaEmergencyRed
+
+                        color =
+                            SaayaEmergencyRed
                     )
                 }
             },
+
             dismissButton = {
+
                 TextButton(
                     onClick = {
                         showResetDialog = false
                     }
                 ) {
+
                     Text("Cancel")
                 }
             }
         )
     }
-}
 
-@Composable
-private fun ProfileHeader(
-    profile: UserProfile
-) {
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Surface(
-            modifier = Modifier.size(82.dp),
-            shape = CircleShape,
-            color = SaayaBlack
-        ) {
-            Box(
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = profile.fullName
-                        .trim()
-                        .firstOrNull()
-                        ?.uppercase()
-                        ?: "S",
-                    color = SaayaWhite,
-                    fontSize = 32.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-        }
+    /*
+     * SOS ERROR
+     */
 
-        Spacer(Modifier.height(14.dp))
+    sosError?.let { error ->
 
-        Text(
-            text = profile.fullName.ifBlank {
-                "Saaya User"
+        AlertDialog(
+
+            onDismissRequest = {
+                sosError = null
             },
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center
+
+            title = {
+                Text("SOS Error")
+            },
+
+            text = {
+                Text(error)
+            },
+
+            confirmButton = {
+
+                TextButton(
+                    onClick = {
+                        sosError = null
+                    }
+                ) {
+
+                    Text("OK")
+                }
+            }
         )
-
-        Spacer(Modifier.height(6.dp))
-
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement =
-            Arrangement.spacedBy(5.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Filled.Shield,
-                contentDescription = null,
-                tint = SaayaSuccessGreen,
-                modifier = Modifier.size(17.dp)
-            )
-
-            Text(
-                text = "Verified Saaya member",
-                color = SaayaSuccessGreen,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium
-            )
-        }
     }
 }
+
+
+@Composable
+private fun SectionTitle(
+    title: String,
+    subtitle: String
+) {
+
+    Column {
+
+        Text(
+            text = title,
+
+            style =
+                MaterialTheme.typography.titleMedium,
+
+            fontWeight =
+                FontWeight.SemiBold,
+
+            color =
+                SaayaBlack
+        )
+
+        Spacer(
+            Modifier.height(3.dp)
+        )
+
+        Text(
+            text = subtitle,
+
+            fontSize = 9.sp,
+
+            color =
+                SaayaTextSecondary
+        )
+    }
+}
+
 
 @Composable
 private fun ProfileDetailRow(
@@ -438,61 +792,105 @@ private fun ProfileDetailRow(
     value: String,
     valueColor: Color = SaayaBlack
 ) {
+
     Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically
+        modifier =
+            Modifier.fillMaxWidth(),
+
+        verticalAlignment =
+            Alignment.CenterVertically
     ) {
+
         Surface(
-            modifier = Modifier.size(38.dp),
-            shape = CircleShape,
-            color = SaayaSurface
+            modifier =
+                Modifier.size(38.dp),
+
+            shape =
+                CircleShape,
+
+            color =
+                SaayaSurface
         ) {
+
             Box(
-                contentAlignment = Alignment.Center
+                contentAlignment =
+                    Alignment.Center
             ) {
+
                 Icon(
                     imageVector = icon,
-                    contentDescription = null,
-                    tint = SaayaBlack,
-                    modifier = Modifier.size(20.dp)
+
+                    contentDescription =
+                        null,
+
+                    tint =
+                        SaayaBlack,
+
+                    modifier =
+                        Modifier.size(19.dp)
                 )
             }
         }
 
-        Spacer(Modifier.width(12.dp))
+        Spacer(
+            Modifier.width(12.dp)
+        )
 
         Column(
-            modifier = Modifier.weight(1f)
+            modifier =
+                Modifier.weight(1f)
         ) {
+
             Text(
                 text = label,
-                color = SaayaTextSecondary,
-                style = MaterialTheme.typography.bodySmall
+
+                color =
+                    SaayaTextSecondary,
+
+                style =
+                    MaterialTheme.typography.bodySmall
             )
 
-            Spacer(Modifier.height(2.dp))
+            Spacer(
+                Modifier.height(2.dp)
+            )
 
             Text(
                 text = value,
-                color = valueColor,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold
+
+                color =
+                    valueColor,
+
+                style =
+                    MaterialTheme.typography.bodyMedium,
+
+                fontWeight =
+                    FontWeight.SemiBold
             )
         }
     }
 }
 
+
 @Composable
 private fun ProfileDivider() {
+
     HorizontalDivider(
-        modifier = Modifier.padding(vertical = 14.dp),
-        color = SaayaBorder
+        modifier =
+            Modifier.padding(
+                vertical = 14.dp
+            ),
+
+        color =
+            SaayaBorder
     )
 }
+
 
 private fun maskPhoneNumber(
     phoneNumber: String
 ): String {
+
     if (phoneNumber.length < 4) {
         return "Not provided"
     }
@@ -500,9 +898,11 @@ private fun maskPhoneNumber(
     return "+91 ••••••${phoneNumber.takeLast(4)}"
 }
 
+
 private fun verificationText(
     verified: Boolean
 ): String {
+
     return if (verified) {
         "Verified"
     } else {
@@ -510,9 +910,11 @@ private fun verificationText(
     }
 }
 
+
 private fun verificationColor(
     verified: Boolean
 ): Color {
+
     return if (verified) {
         SaayaSuccessGreen
     } else {

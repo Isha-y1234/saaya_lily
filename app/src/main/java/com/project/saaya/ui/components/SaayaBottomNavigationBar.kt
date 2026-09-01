@@ -5,9 +5,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -47,7 +48,8 @@ fun SaayaBottomNavigationBar(
 
     Surface(
         color = SaayaWhite,
-        shadowElevation = 8.dp
+        shadowElevation = 8.dp,
+        modifier = Modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier
@@ -57,7 +59,8 @@ fun SaayaBottomNavigationBar(
                     horizontal = 8.dp,
                     vertical = 7.dp
                 ),
-            horizontalArrangement = Arrangement.SpaceEvenly
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
         ) {
             items.forEach { (tab, icon, label) ->
                 val selected = selectedTab == tab
@@ -103,11 +106,12 @@ fun SaayaBottomNavigationBar(
 
 @Composable
 fun SmallSosButton(
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     Surface(
         onClick = onClick,
-        modifier = Modifier.size(56.dp),
+        modifier = modifier.size(56.dp),
         shape = CircleShape,
         color = SaayaWhite,
         border = BorderStroke(

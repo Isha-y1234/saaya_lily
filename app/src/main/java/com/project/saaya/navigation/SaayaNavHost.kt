@@ -175,6 +175,7 @@ fun SaayaNavHost(
 
         composable(Routes.Network) {
             NetworkScreen(
+                userProfile = currentProfile,
                 onHomeClick = { navController.navigate(Routes.Home) { launchSingleTop = true } },
                 onJourneyClick = { navController.navigate(Routes.Journey) { launchSingleTop = true } },
                 onActivityClick = { navController.navigate(Routes.Activity) { launchSingleTop = true } },
@@ -186,6 +187,7 @@ fun SaayaNavHost(
 
         composable(Routes.Activity) {
             ActivityScreen(
+                userProfile = currentProfile,
                 onHomeClick = { navController.navigate(Routes.Home) { launchSingleTop = true } },
                 onJourneyClick = { navController.navigate(Routes.Journey) { launchSingleTop = true } },
                 onNetworkClick = { navController.navigate(Routes.Network) { launchSingleTop = true } },

@@ -5,6 +5,9 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.location.Location
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -24,8 +27,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material.icons.outlined.ArrowForward
-import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Warning
@@ -45,8 +46,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -81,7 +82,8 @@ fun HomeScreen(
     onSaveSosContact: (String) -> Unit,
     onResetOnboarding: () -> Unit
 ) {
-    val context = LocalContext.current
+
+    val context = androidx.compose.ui.platform.LocalContext.current
 
     var showSosConfirmation by rememberSaveable {
         mutableStateOf(false)
@@ -101,6 +103,7 @@ fun HomeScreen(
     )
 
     LaunchedEffect(Unit) {
+
         if (
             ContextCompat.checkSelfPermission(
                 context,
@@ -124,7 +127,9 @@ fun HomeScreen(
         bottomBar = {
             SaayaBottomNavigationBar(
                 selectedTab = HomeTab.Home,
+
                 onTabSelected = { tab ->
+
                     when (tab) {
                         HomeTab.Home -> Unit
                         HomeTab.Journey -> onJourneyClick()
@@ -135,6 +140,7 @@ fun HomeScreen(
                 }
             )
         }
+
     ) { innerPadding ->
 
         Column(
@@ -173,20 +179,20 @@ fun HomeScreen(
 
             SafetyStatusCard(
                 title = statusTitle,
-                location = getLocationLabel(
-                    currentLocation
-                )
+                location = getLocationLabel(currentLocation)
             )
 
             Spacer(
-                Modifier.height(20.dp)
+                Modifier.height(24.dp)
             )
 
             HomeSosButton(
+                sosActive = sosActive,
+
                 onClick = {
+
                     if (
-                        userProfile.sosContactNumber
-                            .isBlank()
+                        userProfile.sosContactNumber.isBlank()
                     ) {
                         onProfileClick()
                     } else {
@@ -196,39 +202,39 @@ fun HomeScreen(
             )
 
             Text(
-                text = "Immediate emergency response.",
+                text = if (sosActive) {
+                    "Emergency response is active."
+                } else {
+                    "Press only when you need immediate help."
+                },
+
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 8.dp),
+                    .padding(top = 10.dp),
+
                 textAlign = TextAlign.Center,
-                fontSize = 11.sp,
+
+                fontSize = 10.sp,
+
                 color = SaayaTextSecondary
             )
 
             Spacer(
-                Modifier.height(22.dp)
-            )
-
-            IsolationCard(
-                onClick = {
-                    // TODO: Navigate to Isolation Screen if desired
-                }
-            )
-
-            Spacer(
-                Modifier.height(22.dp)
+                Modifier.height(28.dp)
             )
 
             IncidentFeed()
 
             Spacer(
-                Modifier.height(80.dp)
+                Modifier.height(70.dp)
             )
         }
     }
 
     if (showSosConfirmation) {
+
         AlertDialog(
+
             onDismissRequest = {
                 showSosConfirmation = false
             },
@@ -244,13 +250,16 @@ fun HomeScreen(
             },
 
             confirmButton = {
+
                 TextButton(
                     onClick = {
+
                         showSosConfirmation = false
                         sosActive = true
                         callSosContact()
                     }
                 ) {
+
                     Text(
                         "Activate",
                         color = SaayaEmergencyRed,
@@ -260,6 +269,7 @@ fun HomeScreen(
             },
 
             dismissButton = {
+
                 TextButton(
                     onClick = {
                         showSosConfirmation = false
@@ -277,6 +287,7 @@ private fun HomeTopBar(
     onTrustedCircleClick: () -> Unit,
     onChatClick: () -> Unit
 ) {
+
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically
@@ -307,6 +318,7 @@ private fun HomeTopBar(
         IconButton(
             onClick = onTrustedCircleClick
         ) {
+
             Icon(
                 imageVector = Icons.Outlined.Person,
                 contentDescription = "Trusted Circle",
@@ -317,6 +329,7 @@ private fun HomeTopBar(
         IconButton(
             onClick = onChatClick
         ) {
+
             Icon(
                 imageVector = Icons.Outlined.ChatBubbleOutline,
                 contentDescription = "Chat",
@@ -331,80 +344,213 @@ private fun SafetyStatusCard(
     title: String,
     location: String
 ) {
+
     Surface(
         modifier = Modifier.fillMaxWidth(),
+
         shape = RoundedCornerShape(16.dp),
+
         color = SaayaSuccessGreen.copy(
-            alpha = 0.08f
+            alpha = 0.07f
         ),
+
         border = BorderStroke(
             1.dp,
-            SaayaSuccessGreen.copy(alpha = 0.18f)
+            SaayaSuccessGreen.copy(
+                alpha = 0.16f
+            )
         )
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(18.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+
+        Row(
+            modifier = Modifier.padding(16.dp),
+
+            verticalAlignment =
+                Alignment.CenterVertically
         ) {
 
-            Icon(
-                imageVector = Icons.Filled.Shield,
-                contentDescription = null,
-                tint = SaayaSuccessGreen,
-                modifier = Modifier.size(25.dp)
-            )
+            Surface(
+                modifier = Modifier.size(42.dp),
+
+                shape = CircleShape,
+
+                color = SaayaSuccessGreen.copy(
+                    alpha = 0.10f
+                )
+            ) {
+
+                Box(
+                    contentAlignment =
+                        Alignment.Center
+                ) {
+
+                    Icon(
+                        imageVector =
+                            Icons.Filled.Shield,
+
+                        contentDescription =
+                            null,
+
+                        tint =
+                            SaayaSuccessGreen,
+
+                        modifier =
+                            Modifier.size(22.dp)
+                    )
+                }
+            }
 
             Spacer(
-                Modifier.height(7.dp)
+                Modifier.width(12.dp)
             )
 
-            Text(
-                text = title,
-                color = SaayaSuccessGreen,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium
-            )
+            Column {
 
-            Spacer(
-                Modifier.height(4.dp)
-            )
+                Text(
+                    text = title,
 
-            Text(
-                text = location,
-                color = SaayaTextSecondary,
-                fontSize = 11.sp
-            )
+                    color =
+                        SaayaSuccessGreen,
+
+                    fontSize =
+                        13.sp,
+
+                    fontWeight =
+                        FontWeight.SemiBold
+                )
+
+                Spacer(
+                    Modifier.height(3.dp)
+                )
+
+                Text(
+                    text = location,
+
+                    color =
+                        SaayaTextSecondary,
+
+                    fontSize =
+                        10.sp
+                )
+            }
         }
     }
 }
 
 @Composable
 private fun HomeSosButton(
+    sosActive: Boolean,
     onClick: () -> Unit
 ) {
+
+    val pulse = remember {
+        Animatable(1f)
+    }
+
+    LaunchedEffect(Unit) {
+
+        while (true) {
+
+            pulse.animateTo(
+                targetValue = 1.18f,
+
+                animationSpec =
+                    tween(
+                        durationMillis = 1700,
+                        easing = FastOutSlowInEasing
+                    )
+            )
+
+            pulse.animateTo(
+                targetValue = 1f,
+
+                animationSpec =
+                    tween(
+                        durationMillis = 1700,
+                        easing = FastOutSlowInEasing
+                    )
+            )
+        }
+    }
+
     Box(
-        modifier = Modifier.fillMaxWidth(),
-        contentAlignment = Alignment.Center
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(205.dp),
+
+        contentAlignment =
+            Alignment.Center
     ) {
+
+        Surface(
+            modifier = Modifier
+                .size(190.dp)
+                .scale(pulse.value),
+
+            shape = CircleShape,
+
+            color = SaayaEmergencyRed.copy(
+                alpha = 0.035f
+            )
+        ) {}
+
+        Surface(
+            modifier = Modifier
+                .size(174.dp)
+                .scale(pulse.value * 0.97f),
+
+            shape = CircleShape,
+
+            color = SaayaEmergencyRed.copy(
+                alpha = 0.055f
+            )
+        ) {}
+
+        Surface(
+            modifier = Modifier.size(158.dp),
+
+            shape = CircleShape,
+
+            color = SaayaEmergencyRed.copy(
+                alpha = 0.09f
+            )
+        ) {}
+
         Surface(
             onClick = onClick,
-            modifier = Modifier.size(164.dp),
+
+            modifier = Modifier.size(132.dp),
+
             shape = CircleShape,
-            color = SaayaEmergencyRed,
-            shadowElevation = 8.dp
+
+            color =
+                if (sosActive) {
+                    Color(0xFF8F2525)
+                } else {
+                    SaayaEmergencyRed
+                },
+
+            shadowElevation = 10.dp
         ) {
+
             Column(
-                modifier = Modifier.fillMaxSize(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
+                modifier =
+                    Modifier.fillMaxSize(),
+
+                horizontalAlignment =
+                    Alignment.CenterHorizontally,
+
+                verticalArrangement =
+                    Arrangement.Center
             ) {
 
                 Text(
                     text = "SOS",
+
                     color = SaayaWhite,
-                    fontSize = 30.sp,
+
+                    fontSize = 29.sp,
+
                     fontWeight = FontWeight.Black
                 )
 
@@ -413,71 +559,23 @@ private fun HomeSosButton(
                 )
 
                 Text(
-                    text = "Immediate",
-                    color = SaayaWhite,
-                    fontSize = 13.sp
+                    text =
+                        if (sosActive)
+                            "ACTIVE"
+                        else
+                            "Emergency",
+
+                    color =
+                        SaayaWhite.copy(
+                            alpha = 0.78f
+                        ),
+
+                    fontSize = 10.sp,
+
+                    fontWeight =
+                        FontWeight.Medium
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun IsolationCard(
-    onClick: () -> Unit
-) {
-    Surface(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        color = SaayaBlack,
-        shadowElevation = 4.dp
-    ) {
-        Row(
-            modifier = Modifier.padding(
-                horizontal = 16.dp,
-                vertical = 14.dp
-            ),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-
-            Icon(
-                imageVector = Icons.Outlined.Block,
-                contentDescription = null,
-                tint = SaayaWhite,
-                modifier = Modifier.size(22.dp)
-            )
-
-            Spacer(
-                Modifier.width(12.dp)
-            )
-
-            Column(
-                modifier = Modifier.weight(1f)
-            ) {
-                Text(
-                    text = "Feeling Unsafe?",
-                    color = SaayaWhite,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-
-                Spacer(
-                    Modifier.height(2.dp)
-                )
-
-                Text(
-                    text = "Activate Isolation Mode",
-                    color = SaayaWhite.copy(alpha = 0.7f),
-                    fontSize = 11.sp
-                )
-            }
-
-            Icon(
-                imageVector = Icons.Outlined.ArrowForward,
-                contentDescription = null,
-                tint = SaayaWhite
-            )
         }
     }
 }
@@ -485,12 +583,36 @@ private fun IsolationCard(
 @Composable
 private fun IncidentFeed() {
 
-    Text(
-        text = "Incident Feed",
-        color = SaayaBlack,
-        fontSize = 13.sp,
-        fontWeight = FontWeight.Medium
-    )
+    Row(
+        modifier =
+            Modifier.fillMaxWidth(),
+
+        verticalAlignment =
+            Alignment.CenterVertically
+    ) {
+
+        Text(
+            text = "RECENT ACTIVITY",
+
+            color = SaayaBlack,
+
+            fontSize = 11.sp,
+
+            fontWeight = FontWeight.Bold
+        )
+
+        Spacer(
+            Modifier.weight(1f)
+        )
+
+        Text(
+            text = "Today",
+
+            color = SaayaTextSecondary,
+
+            fontSize = 9.sp
+        )
+    }
 
     Spacer(
         Modifier.height(10.dp)
@@ -524,34 +646,60 @@ private fun IncidentCard(
     title: String,
     description: String
 ) {
+
     Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        color = SaayaSurface,
-        border = BorderStroke(
-            1.dp,
-            SaayaBorder
-        )
+        modifier =
+            Modifier.fillMaxWidth(),
+
+        shape =
+            RoundedCornerShape(12.dp),
+
+        color =
+            SaayaSurface,
+
+        border =
+            BorderStroke(
+                1.dp,
+                SaayaBorder
+            )
     ) {
+
         Row(
-            modifier = Modifier.padding(14.dp),
-            verticalAlignment = Alignment.Top
+            modifier =
+                Modifier.padding(14.dp),
+
+            verticalAlignment =
+                Alignment.Top
         ) {
 
             Surface(
-                modifier = Modifier.size(34.dp),
-                shape = CircleShape,
-                color = SaayaWhite
+                modifier =
+                    Modifier.size(34.dp),
+
+                shape =
+                    CircleShape,
+
+                color =
+                    Color(0xFFF6EAEA)
             ) {
+
                 Box(
-                    contentAlignment = Alignment.Center
+                    contentAlignment =
+                        Alignment.Center
                 ) {
+
                     Icon(
                         imageVector =
                             Icons.Outlined.Warning,
-                        contentDescription = null,
-                        tint = SaayaEmergencyRed,
-                        modifier = Modifier.size(17.dp)
+
+                        contentDescription =
+                            null,
+
+                        tint =
+                            SaayaEmergencyRed,
+
+                        modifier =
+                            Modifier.size(17.dp)
                     )
                 }
             }
@@ -561,13 +709,19 @@ private fun IncidentCard(
             )
 
             Column(
-                modifier = Modifier.weight(1f)
+                modifier =
+                    Modifier.weight(1f)
             ) {
 
                 Text(
-                    text = "$time • $location",
-                    color = SaayaTextSecondary,
-                    fontSize = 10.sp
+                    text =
+                        "$time • $location",
+
+                    color =
+                        SaayaTextSecondary,
+
+                    fontSize =
+                        9.sp
                 )
 
                 Spacer(
@@ -576,9 +730,15 @@ private fun IncidentCard(
 
                 Text(
                     text = title,
-                    color = SaayaBlack,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold
+
+                    color =
+                        SaayaBlack,
+
+                    fontSize =
+                        12.sp,
+
+                    fontWeight =
+                        FontWeight.SemiBold
                 )
 
                 Spacer(
@@ -587,9 +747,15 @@ private fun IncidentCard(
 
                 Text(
                     text = description,
-                    color = SaayaTextSecondary,
-                    fontSize = 10.sp,
-                    lineHeight = 15.sp
+
+                    color =
+                        SaayaTextSecondary,
+
+                    fontSize =
+                        10.sp,
+
+                    lineHeight =
+                        15.sp
                 )
             }
         }
@@ -599,6 +765,7 @@ private fun IncidentCard(
 private fun getLocationLabel(
     location: Location?
 ): String {
+
     return if (location != null) {
         "Downtown Metro Core"
     } else {
@@ -611,21 +778,49 @@ private fun getCurrentLocation(
     context: Context,
     onLocation: (Location) -> Unit
 ) {
-    val client = LocationServices.getFusedLocationProviderClient(context)
-    client.lastLocation.addOnSuccessListener {
-        if (it != null) {
-            onLocation(it)
-        } else {
-            val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 1000L)
-                .setMaxUpdates(1)
-                .build()
-            val callback = object : LocationCallback() {
-                override fun onLocationResult(result: LocationResult) {
-                    result.lastLocation?.let(onLocation)
-                    client.removeLocationUpdates(this)
-                }
+
+    val client =
+        LocationServices
+            .getFusedLocationProviderClient(context)
+
+    client.lastLocation
+        .addOnSuccessListener {
+
+            if (it != null) {
+
+                onLocation(it)
+
+            } else {
+
+                val request =
+                    LocationRequest.Builder(
+                        Priority.PRIORITY_HIGH_ACCURACY,
+                        1000L
+                    )
+                        .setMaxUpdates(1)
+                        .build()
+
+                val callback =
+                    object : LocationCallback() {
+
+                        override fun onLocationResult(
+                            result: LocationResult
+                        ) {
+
+                            result.lastLocation
+                                ?.let(onLocation)
+
+                            client.removeLocationUpdates(
+                                this
+                            )
+                        }
+                    }
+
+                client.requestLocationUpdates(
+                    request,
+                    callback,
+                    context.mainLooper
+                )
             }
-            client.requestLocationUpdates(request, callback, context.mainLooper)
         }
-    }
 }
