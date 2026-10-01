@@ -26,6 +26,7 @@ import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.ShareLocation
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
@@ -35,9 +36,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -47,44 +48,27 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.project.saaya.data.model.TrustedContact
+import com.project.saaya.data.remote.TrustedCircleDependencies
+import com.project.saaya.ui.state.TrustedCircleViewModel
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.project.saaya.ui.theme.SaayaBlack
 import com.project.saaya.ui.theme.SaayaBorder
 import com.project.saaya.ui.theme.SaayaTextSecondary
 import com.project.saaya.ui.theme.SaayaWhite
 
-private data class TrustedContact(
-    val name: String,
-    val relation: String,
-    val phone: String,
-    val initials: String
-)
-
 @Composable
 fun TrustedCircleScreen(
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    trustedCircleViewModel: TrustedCircleViewModel = viewModel(
+        factory = TrustedCircleDependencies.viewModelFactory
+    )
 ) {
 
-    val contacts = remember {
-        mutableStateListOf(
-            TrustedContact(
-                name = "Ananya Sharma",
-                relation = "Sister",
-                phone = "+91 98••••••42",
-                initials = "AS"
-            ),
-            TrustedContact(
-                name = "Mehak",
-                relation = "Friend",
-                phone = "+91 97••••••18",
-                initials = "M"
-            ),
-            TrustedContact(
-                name = "Mum",
-                relation = "Family",
-                phone = "+91 99••••••63",
-                initials = "M"
-            )
-        )
+    val uiState by trustedCircleViewModel.uiState.collectAsState()
+    val contacts = uiState.contacts
+    LaunchedEffect(trustedCircleViewModel) {
+        trustedCircleViewModel.loadContacts()
     }
 
     var showAddDialog by rememberSaveable {
@@ -96,6 +80,10 @@ fun TrustedCircleScreen(
     }
 
     var selectedContactName by rememberSaveable {
+        mutableStateOf("")
+    }
+
+    var selectedContactId by rememberSaveable {
         mutableStateOf("")
     }
 
@@ -244,6 +232,20 @@ fun TrustedCircleScreen(
                 verticalArrangement =
                     Arrangement.spacedBy(14.dp)
             ) {
+                if (uiState.isLoading) {
+                    item {
+                        CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                    }
+                }
+                uiState.error?.let { message ->
+                    item {
+                        Text(message, color = SaayaTextSecondary, fontSize = 12.sp)
+                        TextButton(
+                            enabled = !uiState.isLoading,
+                            onClick = { trustedCircleViewModel.refresh() }
+                        ) { Text("Refresh") }
+                    }
+                }
 
                 item {
 
@@ -445,7 +447,7 @@ fun TrustedCircleScreen(
 
                         Surface(
                             onClick = {
-                                showAddDialog = true
+                                if (!uiState.isLoading) showAddDialog = true
                             },
 
                             shape =
@@ -505,7 +507,7 @@ fun TrustedCircleScreen(
                 items(
                     contacts,
                     key = {
-                        it.phone
+                        it.id
                     }
                 ) { contact ->
 
@@ -514,10 +516,11 @@ fun TrustedCircleScreen(
 
                         onRemove = {
 
-                            selectedContactName =
-                                contact.name
-
-                            showRemoveDialog = true
+                            if (!uiState.isLoading) {
+                                selectedContactName = contact.name
+                                selectedContactId = contact.id
+                                showRemoveDialog = true
+                            }
                         }
                     )
                 }
@@ -632,7 +635,7 @@ fun TrustedCircleScreen(
         AlertDialog(
 
             onDismissRequest = {
-                showAddDialog = false
+                if (!uiState.isLoading) showAddDialog = false
             },
 
             title = {
@@ -712,12 +715,14 @@ fun TrustedCircleScreen(
                         shape =
                             RoundedCornerShape(11.dp)
                     )
+                    uiState.error?.let { Text(it, color = SaayaTextSecondary, fontSize = 12.sp) }
                 }
             },
 
             confirmButton = {
 
                 TextButton(
+                    enabled = !uiState.isLoading,
                     onClick = {
 
                         if (
@@ -725,7 +730,7 @@ fun TrustedCircleScreen(
                             newPhone.isNotBlank()
                         ) {
 
-                            contacts.add(
+                            trustedCircleViewModel.addContact(
                                 TrustedContact(
 
                                     name =
@@ -754,13 +759,12 @@ fun TrustedCircleScreen(
                                             .joinToString("")
                                             .uppercase()
                                 )
-                            )
-
-                            newName = ""
-                            newRelation = ""
-                            newPhone = ""
-
-                            showAddDialog = false
+                            ) {
+                                newName = ""
+                                newRelation = ""
+                                newPhone = ""
+                                showAddDialog = false
+                            }
                         }
                     }
                 ) {
@@ -780,6 +784,7 @@ fun TrustedCircleScreen(
             dismissButton = {
 
                 TextButton(
+                    enabled = !uiState.isLoading,
                     onClick = {
                         showAddDialog = false
                     }
@@ -796,7 +801,7 @@ fun TrustedCircleScreen(
         AlertDialog(
 
             onDismissRequest = {
-                showRemoveDialog = false
+                if (!uiState.isLoading) showRemoveDialog = false
             },
 
             title = {
@@ -806,22 +811,22 @@ fun TrustedCircleScreen(
             },
 
             text = {
-                Text(
-                    "Remove $selectedContactName from your Trusted Circle?"
-                )
+                Column {
+                    Text("Remove $selectedContactName from your Trusted Circle?")
+                    uiState.error?.let { Text(it, color = SaayaTextSecondary, fontSize = 12.sp) }
+                }
             },
 
             confirmButton = {
 
                 TextButton(
+                    enabled = !uiState.isLoading,
                     onClick = {
 
-                        contacts.removeAll {
-                            it.name ==
-                                    selectedContactName
+                        trustedCircleViewModel.deleteContact(selectedContactId) {
+                            showRemoveDialog = false
+                            selectedContactId = ""
                         }
-
-                        showRemoveDialog = false
                     }
                 ) {
 
@@ -840,6 +845,7 @@ fun TrustedCircleScreen(
             dismissButton = {
 
                 TextButton(
+                    enabled = !uiState.isLoading,
                     onClick = {
                         showRemoveDialog = false
                     }
