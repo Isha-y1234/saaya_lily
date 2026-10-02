@@ -8,6 +8,7 @@ from pymongo.errors import PyMongoError
 
 from app.config import load_settings
 from app.routes.contacts import router
+from app.routes.users import router as users_router
 
 
 @asynccontextmanager
@@ -23,6 +24,10 @@ async def lifespan(app: FastAPI):
     )
     try:
         app.state.database = client[settings.mongodb_database]
+        app.state.settings = settings
+        app.state.database["users"].create_index("googleSub", unique=True)
+        app.state.database["auth_sessions"].create_index("tokenHash", unique=True)
+        app.state.database["auth_sessions"].create_index("expiresAt", expireAfterSeconds=0)
         yield
     finally:
         client.close()
@@ -34,9 +39,10 @@ app.add_middleware(
     allow_origin_regex=r"http://(localhost|127\.0\.0\.1|10\.0\.2\.2)(:\d+)?",
     allow_credentials=False,
     allow_methods=["GET", "POST", "DELETE"],
-    allow_headers=["Content-Type"],
+    allow_headers=["Content-Type", "Authorization"],
 )
 app.include_router(router)
+app.include_router(users_router)
 
 
 @app.exception_handler(PyMongoError)
