@@ -54,24 +54,11 @@ fun PhoneVerificationScreen(
     OnboardingScaffold(
         step = 2,
         title = "Verify your phone number",
-        subtitle = "We'll use this number for secure sign-in and time-sensitive safety communication.",
+        subtitle = "Phone verification is not available. Sign in with Google from the welcome screen.",
         primaryButtonText = primaryButtonText,
-        primaryButtonEnabled = primaryButtonEnabled,
-        onPrimaryButtonClick = {
-            if (!state.otpSent) {
-                /*
-                 * Trigger your real OTP request here.
-                 */
-                state.otpSent = true
-            } else {
-                /*
-                 * Verify the OTP using your backend before
-                 * setting phoneVerified in production.
-                 */
-                state.phoneVerified = true
-                onContinue()
-            }
-        },
+        primaryButtonEnabled = false,
+        // Legacy mock flow is disabled; Google Sign-In is the only authentication entry.
+        onPrimaryButtonClick = {},
         onBack = onBack
     ) {
         InformationCard(

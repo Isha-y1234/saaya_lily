@@ -49,11 +49,10 @@ fun AadhaarVerificationScreen(
     OnboardingScaffold(
         step = 1,
         title = "Verify your identity",
-        subtitle = "Enter your details to create a trusted Saaya profile.",
+        subtitle = "Aadhaar verification is not available. Sign in with Google from the welcome screen.",
         primaryButtonText = "Continue to phone verification",
-        primaryButtonEnabled =
-            validName && state.aadhaarVerified,
-        onPrimaryButtonClick = onContinue
+        primaryButtonEnabled = false,
+        onPrimaryButtonClick = {}
     ) {
         Text(
             text = "Personal details",
@@ -152,17 +151,9 @@ fun AadhaarVerificationScreen(
             Spacer(Modifier.height(12.dp))
 
             Button(
-                onClick = {
-                    if (state.aadhaarNumber.length == 12) {
-                        /*
-                         * Prototype verification.
-                         * Replace with an authorized KYC callback.
-                         */
-                        state.aadhaarVerified = true
-                    } else {
-                        showAadhaarError = true
-                    }
-                },
+                // No prototype KYC success; this flow is not part of authenticated onboarding.
+                onClick = {},
+                enabled = false,
                 modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = SaayaBlack,

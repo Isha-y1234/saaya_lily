@@ -10,3 +10,8 @@
 local.properties
 saaya-backend/.env
 saaya-backend/.venv/
+saaya-backend/.env.*
+!saaya-backend/.env.example
+saaya-backend/**/__pycache__/
+saaya-backend/.pytest_cache/
+.kotlin/

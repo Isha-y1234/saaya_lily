@@ -8,6 +8,8 @@ import androidx.compose.runtime.remember
 import com.project.saaya.data.local.UserPreferencesRepository
 import com.project.saaya.navigation.SaayaNavHost
 import com.project.saaya.ui.theme.SaayaTheme
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.project.saaya.ui.state.AuthViewModel
 
 class MainActivity : ComponentActivity() {
 
@@ -27,7 +29,8 @@ class MainActivity : ComponentActivity() {
                 }
 
                 SaayaNavHost(
-                    repository = repository
+                    repository = repository,
+                    authViewModel = viewModel(factory = AuthViewModel.Factory(applicationContext, repository))
                 )
             }
         }

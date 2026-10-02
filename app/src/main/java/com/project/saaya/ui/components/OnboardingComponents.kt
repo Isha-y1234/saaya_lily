@@ -55,6 +55,7 @@ fun OnboardingScaffold(
     primaryButtonEnabled: Boolean,
     onPrimaryButtonClick: () -> Unit,
     onBack: (() -> Unit)? = null,
+    totalSteps: Int = 3,
     content: @Composable ColumnScope.() -> Unit
 ) {
     Scaffold(
@@ -147,7 +148,7 @@ fun OnboardingScaffold(
                 .padding(bottom = 28.dp)
         ) {
             Text(
-                text = "IDENTITY & SAFETY SETUP • STEP $step OF 3",
+                text = "IDENTITY & SAFETY SETUP • STEP $step OF $totalSteps",
                 color = SaayaTextSecondary,
                 fontSize = 11.sp,
                 letterSpacing = 0.5.sp
@@ -159,7 +160,7 @@ fun OnboardingScaffold(
 
             LinearProgressIndicator(
                 progress = {
-                    step / 3f
+                    step / totalSteps.toFloat()
                 },
                 modifier = Modifier
                     .fillMaxWidth()

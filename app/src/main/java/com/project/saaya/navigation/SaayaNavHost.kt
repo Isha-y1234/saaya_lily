@@ -1,7 +1,9 @@
 package com.project.saaya.navigation
 
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -16,12 +18,12 @@ import com.project.saaya.data.local.UserPreferencesRepository
 import com.project.saaya.data.model.UserProfile
 import com.project.saaya.ui.screens.*
 import com.project.saaya.ui.state.OnboardingState
+import com.project.saaya.ui.state.AuthViewModel
+import com.project.saaya.ui.state.TrustedCircleViewModel
+import com.project.saaya.data.remote.TrustedCircleDependencies
 import kotlinx.coroutines.launch
 
 private object Routes {
-    const val Welcome = "welcome"
-    const val Aadhaar = "onboarding/aadhaar"
-    const val Phone = "onboarding/phone"
     const val Community = "onboarding/community"
 
     const val Home = "home"
@@ -36,8 +38,11 @@ private object Routes {
 
 @Composable
 fun SaayaNavHost(
-    repository: UserPreferencesRepository
+    repository: UserPreferencesRepository,
+    authViewModel: AuthViewModel
 ) {
+    val authState by authViewModel.uiState.collectAsState()
+    val activityContext = LocalContext.current
     val storedProfile by repository.userProfile
         .collectAsState(initial = null)
 
@@ -54,181 +59,162 @@ fun SaayaNavHost(
         return
     }
 
-    val currentProfile = storedProfile ?: return
-    val navController = rememberNavController()
-    val coroutineScope = rememberCoroutineScope()
-
-    val onboardingState = remember {
-        OnboardingState()
+    val user = authState.user
+    if (user == null) {
+        WelcomeScreen(
+            onGetStarted = { authViewModel.signIn(activityContext) },
+            isLoading = authState.isLoading,
+            error = authState.error,
+            onRetrySession = if (authState.canRetryRestore) ({ authViewModel.retryRestore() }) else null
+        )
+        return
     }
+    val currentProfile = storedProfile ?: return
+    // DataStore and authentication emit independently; never render the previous account's profile.
+    if (currentProfile.authenticatedUserId != user.id) {
+        SplashScreen(onFinished = {})
+        return
+    }
+    // Drop the previous account's navigation and ViewModels on sign-out/account switch.
+    key(user.id) {
+        val navController = rememberNavController()
+        val coroutineScope = rememberCoroutineScope()
 
-    val startDestination =
-        if (currentProfile.onboardingComplete) {
-            Routes.Home
-        } else {
-            Routes.Welcome
+        val onboardingState = remember {
+            OnboardingState()
         }
 
-    NavHost(
-        navController = navController,
-        startDestination = startDestination
-    ) {
-        composable(Routes.Welcome) {
-            WelcomeScreen(
-                onGetStarted = {
-                    navController.navigate(Routes.Aadhaar)
-                }
-            )
-        }
+        val startDestination =
+            if (currentProfile.onboardingComplete) {
+                Routes.Home
+            } else {
+                Routes.Community
+            }
 
-        composable(Routes.Aadhaar) {
-            AadhaarVerificationScreen(
-                state = onboardingState,
-                onContinue = {
-                    navController.navigate(Routes.Phone)
-                }
-            )
-        }
+        NavHost(
+            navController = navController,
+            startDestination = startDestination
+        ) {
+            composable(Routes.Community) {
+                CommunityConfirmationScreen(
+                    state = onboardingState,
+                    onBack = { authViewModel.signOut() },
+                    onComplete = {
+                        val completedProfile =
+                            UserProfile(
+                                fullName = user.name,
+                                identifiesAsWoman = onboardingState.identifiesAsWoman,
+                                registerAsVolunteer = onboardingState.registerAsVolunteer,
+                                privacyAccepted = onboardingState.privacyAccepted,
+                                onboardingComplete = true
+                            )
 
-        composable(Routes.Phone) {
-            PhoneVerificationScreen(
-                state = onboardingState,
-                onBack = {
-                    navController.popBackStack()
-                },
-                onContinue = {
-                    navController.navigate(Routes.Community)
-                }
-            )
-        }
+                        coroutineScope.launch {
+                            repository.saveUserProfile(completedProfile)
 
-        composable(Routes.Community) {
-            CommunityConfirmationScreen(
-                state = onboardingState,
-                onBack = {
-                    navController.popBackStack()
-                },
-                onComplete = {
-                    val completedProfile =
-                        UserProfile(
-                            fullName = onboardingState.fullName.trim(),
-                            phoneNumber = onboardingState.phoneNumber,
-                            aadhaarVerified = onboardingState.aadhaarVerified,
-                            phoneVerified = onboardingState.phoneVerified,
-                            identifiesAsWoman = onboardingState.identifiesAsWoman,
-                            registerAsVolunteer = onboardingState.registerAsVolunteer,
-                            privacyAccepted = onboardingState.privacyAccepted,
-                            onboardingComplete = true
-                        )
-
-                    coroutineScope.launch {
-                        repository.saveUserProfile(completedProfile)
-
-                        navController.navigate(Routes.Home) {
-                            popUpTo(Routes.Welcome) {
-                                inclusive = true
+                            navController.navigate(Routes.Home) {
+                                popUpTo(Routes.Community) {
+                                    inclusive = true
+                                }
+                                launchSingleTop = true
                             }
-                            launchSingleTop = true
                         }
                     }
-                }
-            )
-        }
+                )
+            }
 
-        composable(Routes.Home) {
-            HomeScreen(
-                userProfile = currentProfile,
-                onJourneyClick = { navController.navigate(Routes.Journey) { launchSingleTop = true } },
-                onNetworkClick = { navController.navigate(Routes.Network) { launchSingleTop = true } },
-                onActivityClick = { navController.navigate(Routes.Activity) { launchSingleTop = true } },
-                onProfileClick = { navController.navigate(Routes.Profile) { launchSingleTop = true } },
-                onChatClick = { navController.navigate(Routes.Chat) },
-                onTrustedCircleClick = { navController.navigate(Routes.TrustedCircle) },
-                onSaveSosContact = { phoneNumber ->
-                    coroutineScope.launch {
-                        repository.updateSosContact(phoneNumber)
-                    }
-                },
-                onResetOnboarding = {
-                    coroutineScope.launch {
-                        repository.clearUserData()
-                        navController.navigate(Routes.Welcome) {
-                            popUpTo(0) { inclusive = true }
-                            launchSingleTop = true
+            composable(Routes.Home) {
+                HomeScreen(
+                    userProfile = currentProfile,
+                    onJourneyClick = { navController.navigate(Routes.Journey) { launchSingleTop = true } },
+                    onNetworkClick = { navController.navigate(Routes.Network) { launchSingleTop = true } },
+                    onActivityClick = { navController.navigate(Routes.Activity) { launchSingleTop = true } },
+                    onProfileClick = { navController.navigate(Routes.Profile) { launchSingleTop = true } },
+                    onChatClick = { navController.navigate(Routes.Chat) },
+                    onTrustedCircleClick = { navController.navigate(Routes.TrustedCircle) },
+                    onSaveSosContact = { phoneNumber ->
+                        coroutineScope.launch {
+                            repository.updateSosContact(phoneNumber)
                         }
+                    },
+                    onResetOnboarding = {
+                        authViewModel.signOut()
                     }
-                }
-            )
-        }
+                )
+            }
 
-        composable(Routes.Journey) {
-            JourneyScreen(
-                userProfile = currentProfile,
-                onHomeClick = { navController.navigate(Routes.Home) { launchSingleTop = true } },
-                onNetworkClick = { navController.navigate(Routes.Network) { launchSingleTop = true } },
-                onActivityClick = { navController.navigate(Routes.Activity) { launchSingleTop = true } },
-                onProfileClick = { navController.navigate(Routes.Profile) { launchSingleTop = true } },
-                onTrustedCircleClick = { navController.navigate(Routes.TrustedCircle) },
-                onChatClick = { navController.navigate(Routes.Chat) }
-            )
-        }
+            composable(Routes.Journey) {
+                JourneyScreen(
+                    userProfile = currentProfile,
+                    onHomeClick = { navController.navigate(Routes.Home) { launchSingleTop = true } },
+                    onNetworkClick = { navController.navigate(Routes.Network) { launchSingleTop = true } },
+                    onActivityClick = { navController.navigate(Routes.Activity) { launchSingleTop = true } },
+                    onProfileClick = { navController.navigate(Routes.Profile) { launchSingleTop = true } },
+                    onTrustedCircleClick = { navController.navigate(Routes.TrustedCircle) },
+                    onChatClick = { navController.navigate(Routes.Chat) }
+                )
+            }
 
-        composable(Routes.Network) {
-            NetworkScreen(
-                userProfile = currentProfile,
-                onHomeClick = { navController.navigate(Routes.Home) { launchSingleTop = true } },
-                onJourneyClick = { navController.navigate(Routes.Journey) { launchSingleTop = true } },
-                onActivityClick = { navController.navigate(Routes.Activity) { launchSingleTop = true } },
-                onProfileClick = { navController.navigate(Routes.Profile) { launchSingleTop = true } },
-                onTrustedCircleClick = { navController.navigate(Routes.TrustedCircle) },
-                onChatClick = { navController.navigate(Routes.Chat) }
-            )
-        }
+            composable(Routes.Network) {
+                NetworkScreen(
+                    userProfile = currentProfile,
+                    onHomeClick = { navController.navigate(Routes.Home) { launchSingleTop = true } },
+                    onJourneyClick = { navController.navigate(Routes.Journey) { launchSingleTop = true } },
+                    onActivityClick = { navController.navigate(Routes.Activity) { launchSingleTop = true } },
+                    onProfileClick = { navController.navigate(Routes.Profile) { launchSingleTop = true } },
+                    onTrustedCircleClick = { navController.navigate(Routes.TrustedCircle) },
+                    onChatClick = { navController.navigate(Routes.Chat) }
+                )
+            }
 
-        composable(Routes.Activity) {
-            ActivityScreen(
-                userProfile = currentProfile,
-                onHomeClick = { navController.navigate(Routes.Home) { launchSingleTop = true } },
-                onJourneyClick = { navController.navigate(Routes.Journey) { launchSingleTop = true } },
-                onNetworkClick = { navController.navigate(Routes.Network) { launchSingleTop = true } },
-                onProfileClick = { navController.navigate(Routes.Profile) { launchSingleTop = true } },
-                onTrustedCircleClick = { navController.navigate(Routes.TrustedCircle) },
-                onChatClick = { navController.navigate(Routes.Chat) }
-            )
-        }
+            composable(Routes.Activity) {
+                ActivityScreen(
+                    userProfile = currentProfile,
+                    onHomeClick = { navController.navigate(Routes.Home) { launchSingleTop = true } },
+                    onJourneyClick = { navController.navigate(Routes.Journey) { launchSingleTop = true } },
+                    onNetworkClick = { navController.navigate(Routes.Network) { launchSingleTop = true } },
+                    onProfileClick = { navController.navigate(Routes.Profile) { launchSingleTop = true } },
+                    onTrustedCircleClick = { navController.navigate(Routes.TrustedCircle) },
+                    onChatClick = { navController.navigate(Routes.Chat) }
+                )
+            }
 
-        composable(Routes.Profile) {
-            ProfileScreen(
-                profile = currentProfile,
-                onHomeClick = { navController.navigate(Routes.Home) { launchSingleTop = true } },
-                onJourneyClick = { navController.navigate(Routes.Journey) { launchSingleTop = true } },
-                onNetworkClick = { navController.navigate(Routes.Network) { launchSingleTop = true } },
-                onActivityClick = { navController.navigate(Routes.Activity) { launchSingleTop = true } },
-                onTrustedCircleClick = { navController.navigate(Routes.TrustedCircle) },
-                onChatClick = { navController.navigate(Routes.Chat) },
-                onSaveSosContact = { phoneNumber ->
-                    coroutineScope.launch {
-                        repository.updateSosContact(phoneNumber)
-                    }
-                },
-                onResetOnboarding = {
-                    coroutineScope.launch {
-                        repository.clearUserData()
-                        navController.navigate(Routes.Welcome) {
-                            popUpTo(0) { inclusive = true }
-                            launchSingleTop = true
+            composable(Routes.Profile) {
+                ProfileScreen(
+                    profile = currentProfile,
+                    onHomeClick = { navController.navigate(Routes.Home) { launchSingleTop = true } },
+                    onJourneyClick = { navController.navigate(Routes.Journey) { launchSingleTop = true } },
+                    onNetworkClick = { navController.navigate(Routes.Network) { launchSingleTop = true } },
+                    onActivityClick = { navController.navigate(Routes.Activity) { launchSingleTop = true } },
+                    onTrustedCircleClick = { navController.navigate(Routes.TrustedCircle) },
+                    onChatClick = { navController.navigate(Routes.Chat) },
+                    onSaveSosContact = { phoneNumber ->
+                        coroutineScope.launch {
+                            repository.updateSosContact(phoneNumber)
                         }
+                    },
+                    onResetOnboarding = {
+                        authViewModel.signOut()
                     }
+                )
+            }
+
+            composable(Routes.Chat) {
+                InstantGroupScreen(onBack = { navController.popBackStack() })
+            }
+
+            composable(Routes.TrustedCircle) {
+                val factory = remember(user.id) {
+                    TrustedCircleDependencies.viewModelFactory(user.id, authViewModel.retrofit)
                 }
-            )
-        }
-
-        composable(Routes.Chat) {
-            InstantGroupScreen(onBack = { navController.popBackStack() })
-        }
-
-        composable(Routes.TrustedCircle) {
-            TrustedCircleScreen(onBack = { navController.popBackStack() })
+                val trustedCircleViewModel: TrustedCircleViewModel = viewModel(
+                    key = "trusted-circle:${user.id}", factory = factory
+                )
+                TrustedCircleScreen(
+                    onBack = { navController.popBackStack() },
+                    trustedCircleViewModel = trustedCircleViewModel
+                )
+            }
         }
     }
 }

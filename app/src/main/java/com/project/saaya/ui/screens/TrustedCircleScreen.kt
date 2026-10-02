@@ -49,9 +49,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.project.saaya.data.model.TrustedContact
-import com.project.saaya.data.remote.TrustedCircleDependencies
 import com.project.saaya.ui.state.TrustedCircleViewModel
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.project.saaya.ui.theme.SaayaBlack
 import com.project.saaya.ui.theme.SaayaBorder
 import com.project.saaya.ui.theme.SaayaTextSecondary
@@ -60,9 +58,7 @@ import com.project.saaya.ui.theme.SaayaWhite
 @Composable
 fun TrustedCircleScreen(
     onBack: () -> Unit,
-    trustedCircleViewModel: TrustedCircleViewModel = viewModel(
-        factory = TrustedCircleDependencies.viewModelFactory
-    )
+    trustedCircleViewModel: TrustedCircleViewModel
 ) {
 
     val uiState by trustedCircleViewModel.uiState.collectAsState()

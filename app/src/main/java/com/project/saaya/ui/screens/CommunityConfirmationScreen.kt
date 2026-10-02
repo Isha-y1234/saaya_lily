@@ -44,7 +44,8 @@ fun CommunityConfirmationScreen(
     }
 
     OnboardingScaffold(
-        step = 3,
+        step = 2,
+        totalSteps = 2,
         title = "Join the Saaya community",
         subtitle = "Confirm your eligibility and choose how you would like to participate.",
         primaryButtonText = "Complete registration",
@@ -59,7 +60,7 @@ fun CommunityConfirmationScreen(
             title = "Women-only community"
         ) {
             Text(
-                text = "Saaya's trusted community is limited to verified women to support safer peer assistance.",
+                text = "Confirm your eligibility below. Google Sign-In verifies your account, not your age or gender.",
                 color = SaayaTextSecondary,
                 style = MaterialTheme.typography.bodySmall
             )

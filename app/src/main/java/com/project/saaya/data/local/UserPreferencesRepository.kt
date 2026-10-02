@@ -20,6 +20,7 @@ class UserPreferencesRepository(
     private val context: Context
 ) {
     private object Keys {
+        val AuthenticatedOwner = stringPreferencesKey("authenticated_owner")
         val FullName = stringPreferencesKey("full_name")
         val PhoneNumber = stringPreferencesKey("phone_number")
         val SosContactNumber = stringPreferencesKey("sos_contact_number")
@@ -78,6 +79,7 @@ class UserPreferencesRepository(
                     privacyAccepted =
                         preferences[Keys.PrivacyAccepted] ?: false,
 
+                    authenticatedUserId = preferences[Keys.AuthenticatedOwner].orEmpty(),
                     onboardingComplete =
                         preferences[Keys.OnboardingComplete] ?: false
                 )
@@ -114,6 +116,18 @@ class UserPreferencesRepository(
 
             preferences[Keys.OnboardingComplete] =
                 profile.onboardingComplete
+        }
+    }
+
+    /** Keep profile preferences account-scoped; migrate away from old mock verification flags. */
+    suspend fun bindAuthenticatedUser(userId: String, name: String) {
+        require(userId.isNotBlank())
+        context.saayaDataStore.edit { preferences ->
+            if (preferences[Keys.AuthenticatedOwner] != userId) preferences.clear()
+            preferences[Keys.AuthenticatedOwner] = userId
+            preferences[Keys.FullName] = name
+            preferences[Keys.AadhaarVerified] = false
+            preferences[Keys.PhoneVerified] = false
         }
     }
 

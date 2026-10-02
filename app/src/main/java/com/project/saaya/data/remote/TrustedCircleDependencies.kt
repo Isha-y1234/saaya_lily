@@ -5,22 +5,28 @@ import com.project.saaya.data.repository.TrustedCircleRepository
 import com.project.saaya.ui.state.TrustedCircleViewModel
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
+import com.project.saaya.data.auth.SessionManager
+import okhttp3.OkHttpClient
+import java.util.concurrent.TimeUnit
 
-/** Manual DI for the local emulator milestone. No authentication is implemented. */
+/** Existing Render Retrofit configuration with an authenticated, user-scoped repository. */
 object TrustedCircleDependencies {
-    private const val EMULATOR_BASE_URL = "http://10.0.2.2:8000/"
+    private const val BASE_URL = "https://narikavach-backend.onrender.com/"
 
-    // TEMPORARY: replace this injected owner ID with the authenticated user ID later.
-    private const val TEMPORARY_LOCAL_OWNER_ID = "test-user-001"
-
-    private val repository by lazy {
-        val api = Retrofit.Builder()
-            .baseUrl(EMULATOR_BASE_URL)
+    fun createRetrofit(sessions: SessionManager): Retrofit = Retrofit.Builder()
+            .baseUrl(BASE_URL)
+            .client(OkHttpClient.Builder()
+                .addInterceptor(AuthInterceptor(sessions))
+                .callTimeout(90, TimeUnit.SECONDS)
+                .readTimeout(90, TimeUnit.SECONDS)
+                .build())
             .addConverterFactory(GsonConverterFactory.create())
             .build()
-            .create(SaayaApiService::class.java)
-        TrustedCircleRepository(api, FastApiTrustedContactJsonMapper, TEMPORARY_LOCAL_OWNER_ID)
-    }
 
-    val viewModelFactory by lazy { TrustedCircleViewModel.Factory(repository) }
+    fun viewModelFactory(userId: String, retrofit: Retrofit): TrustedCircleViewModel.Factory {
+        val api = retrofit.create(SaayaApiService::class.java)
+        return TrustedCircleViewModel.Factory(
+            TrustedCircleRepository(api, FastApiTrustedContactJsonMapper, userId)
+        )
+    }
 }

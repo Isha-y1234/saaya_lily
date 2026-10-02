@@ -273,7 +273,7 @@ fun ProfileScreen(
 
                             Text(
                                 text =
-                                    "Verified Saaya member",
+                                    "Signed in with Google",
 
                                 color =
                                     SaayaSuccessGreen,
@@ -616,7 +616,7 @@ fun ProfileScreen(
 
                 Text(
                     text =
-                        "Reset onboarding and sign out",
+                        "Sign out",
 
                     color =
                         SaayaEmergencyRed,
@@ -668,13 +668,13 @@ fun ProfileScreen(
 
             title = {
                 Text(
-                    "Reset your Saaya profile?"
+                    "Sign out of Saaya?"
                 )
             },
 
             text = {
                 Text(
-                    "Your locally stored name, phone number and onboarding preferences will be removed."
+                    "Your session and local preferences will be cleared. Your trusted contacts stay saved in your account."
                 )
             },
 
@@ -690,7 +690,7 @@ fun ProfileScreen(
                 ) {
 
                     Text(
-                        text = "Reset",
+                        text = "Sign out",
 
                         color =
                             SaayaEmergencyRed

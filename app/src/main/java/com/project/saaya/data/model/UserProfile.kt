@@ -9,5 +9,6 @@ data class UserProfile(
     val identifiesAsWoman: Boolean = false,
     val registerAsVolunteer: Boolean = false,
     val privacyAccepted: Boolean = false,
-    val onboardingComplete: Boolean = false
+    val onboardingComplete: Boolean = false,
+    val authenticatedUserId: String = ""
 )

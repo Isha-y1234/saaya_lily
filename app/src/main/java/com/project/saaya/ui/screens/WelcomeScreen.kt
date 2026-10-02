@@ -26,6 +26,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,7 +41,10 @@ import com.project.saaya.ui.theme.SaayaWhite
 
 @Composable
 fun WelcomeScreen(
-    onGetStarted: () -> Unit
+    onGetStarted: () -> Unit,
+    isLoading: Boolean = false,
+    error: String? = null,
+    onRetrySession: (() -> Unit)? = null
 ) {
     Scaffold(
         containerColor = SaayaWhite,
@@ -52,6 +56,7 @@ fun WelcomeScreen(
             ) {
                 Button(
                     onClick = onGetStarted,
+                    enabled = !isLoading,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(
@@ -66,7 +71,7 @@ fun WelcomeScreen(
                     )
                 ) {
                     Text(
-                        text = "Get Started",
+                        text = if (isLoading) "Signing in…" else "Sign in with Google",
                         fontWeight = FontWeight.SemiBold
                     )
                 }
@@ -130,6 +135,10 @@ fun WelcomeScreen(
             )
 
             Spacer(Modifier.height(32.dp))
+            error?.let { Text(it, color = SaayaTextSecondary) }
+            onRetrySession?.let { retry ->
+                TextButton(onClick = retry, enabled = !isLoading) { Text("Retry session") }
+            }
         }
     }
 }

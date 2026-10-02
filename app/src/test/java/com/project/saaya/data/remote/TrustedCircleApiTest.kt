@@ -2,6 +2,10 @@ package com.project.saaya.data.remote
 
 import com.google.gson.JsonParser
 import com.project.saaya.data.model.TrustedContact
+import com.project.saaya.data.model.AuthenticatedUser
+import com.project.saaya.data.model.AuthSession
+import com.project.saaya.data.auth.SessionManager
+import com.project.saaya.data.local.AuthSessionStore
 import com.project.saaya.data.repository.FastApiTrustedContactJsonMapper
 import com.project.saaya.data.repository.TrustedCircleRepository
 import kotlinx.coroutines.runBlocking
@@ -24,8 +28,15 @@ class TrustedCircleApiTest {
         val requests = mutableListOf<Request>()
         val bodies = mutableListOf<String>()
         val id = "507f1f77bcf86cd799439011"
-        val json = """{"contacts":[{"_id":"$id","ownerId":"test-user-001","name":"Mum","relation":"Family","phone":"+919876543210","initials":"M","createdAt":"2026-10-02T00:00:00Z"}]}"""
-        val client = OkHttpClient.Builder().addInterceptor { chain ->
+        val user = AuthenticatedUser("stable-mongo-owner", "Mum", "mum@example.com")
+        val sessions = SessionManager(object : AuthSessionStore {
+            override fun read(): AuthSession? = null
+            override fun write(session: AuthSession) {}
+            override fun clear() {}
+        })
+        sessions.activate(AuthSession("opaque-session-fixture", user, 2000000000))
+        val json = """{"contacts":[{"_id":"$id","ownerId":"${user.id}","name":"Mum","relation":"Family","phone":"+919876543210","initials":"M","createdAt":"2026-10-02T00:00:00Z"}]}"""
+        val client = OkHttpClient.Builder().addInterceptor(AuthInterceptor(sessions)).addInterceptor { chain ->
             val request = chain.request()
             requests.add(request)
             val buffer = Buffer()
@@ -37,20 +48,23 @@ class TrustedCircleApiTest {
                 .body((if (request.method == "GET") json else "").toResponseBody("application/json".toMediaType()))
                 .build()
         }.build()
-        val api = Retrofit.Builder().baseUrl("http://10.0.2.2:8000/")
+        val api = Retrofit.Builder().baseUrl("https://narikavach-backend.onrender.com/")
             .client(client).addConverterFactory(GsonConverterFactory.create())
             .build().create(SaayaApiService::class.java)
-        val repository = TrustedCircleRepository(api, FastApiTrustedContactJsonMapper, "test-user-001")
+        val repository = TrustedCircleRepository(api, FastApiTrustedContactJsonMapper, user.id)
         val contact = repository.loadContacts().single()
         assertEquals(id, contact.id)
         assertEquals("Mum", contact.name)
         repository.addContact(contact)
         repository.deleteContact(contact.id)
         assertEquals("/contacts", requests[0].url.encodedPath)
-        assertEquals("test-user-001", requests[0].url.queryParameter("ownerId"))
+        assertEquals("https", requests[0].url.scheme)
+        assertEquals("narikavach-backend.onrender.com", requests[0].url.host)
+        assertEquals(user.id, requests[0].url.queryParameter("ownerId"))
+        requests.forEach { assertEquals("Bearer opaque-session-fixture", it.header("Authorization")) }
         val post = JsonParser.parseString(bodies[1]).asJsonObject
         assertEquals(setOf("ownerId", "name", "relation", "phone", "initials"), post.keySet())
-        assertEquals("test-user-001", post["ownerId"].asString)
+        assertEquals(user.id, post["ownerId"].asString)
         assertFalse(post.has("_id"))
         assertEquals("/contacts/$id", requests[2].url.encodedPath)
         assertEquals("DELETE", requests[2].method)
