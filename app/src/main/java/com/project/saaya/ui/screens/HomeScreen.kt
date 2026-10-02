@@ -38,6 +38,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -62,6 +63,7 @@ import com.project.saaya.data.model.UserProfile
 import com.project.saaya.ui.components.HomeTab
 import com.project.saaya.ui.components.SaayaBottomNavigationBar
 import com.project.saaya.ui.sos.rememberSosCallAction
+import com.project.saaya.ui.sos.LocalIncidentViewModel
 import com.project.saaya.ui.theme.SaayaBlack
 import com.project.saaya.ui.theme.SaayaBorder
 import com.project.saaya.ui.theme.SaayaEmergencyRed
@@ -89,9 +91,9 @@ fun HomeScreen(
         mutableStateOf(false)
     }
 
-    var sosActive by rememberSaveable {
-        mutableStateOf(false)
-    }
+    val incidentViewModel = requireNotNull(LocalIncidentViewModel.current)
+    val incidentState by incidentViewModel.uiState.collectAsState()
+    val sosActive = incidentState.activeIncident != null
 
     var currentLocation by remember {
         mutableStateOf<Location?>(null)
@@ -99,7 +101,9 @@ fun HomeScreen(
 
     val callSosContact = rememberSosCallAction(
         phoneNumber = userProfile.sosContactNumber,
-        onError = {}
+        onError = {},
+        latitude = currentLocation?.latitude,
+        longitude = currentLocation?.longitude
     )
 
     LaunchedEffect(Unit) {
@@ -203,7 +207,7 @@ fun HomeScreen(
 
             Text(
                 text = if (sosActive) {
-                    "Emergency response is active."
+                    "SOS incident is active."
                 } else {
                     "Press only when you need immediate help."
                 },
@@ -218,6 +222,14 @@ fun HomeScreen(
 
                 color = SaayaTextSecondary
             )
+
+            if (sosActive) {
+                TextButton(
+                    onClick = { incidentState.activeIncident?.let { incidentViewModel.endIncident(it.id) } },
+                    enabled = !incidentState.isLoading,
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("End SOS") }
+            }
 
             Spacer(
                 Modifier.height(28.dp)
@@ -245,7 +257,7 @@ fun HomeScreen(
 
             text = {
                 Text(
-                    "Saaya will alert your emergency contact and begin emergency response."
+                    "Saaya will start an SOS incident, then call your emergency contact."
                 )
             },
 
@@ -255,7 +267,6 @@ fun HomeScreen(
                     onClick = {
 
                         showSosConfirmation = false
-                        sosActive = true
                         callSosContact()
                     }
                 ) {

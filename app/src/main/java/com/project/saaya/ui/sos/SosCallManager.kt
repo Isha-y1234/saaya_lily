@@ -20,6 +20,24 @@ import androidx.core.content.ContextCompat
 @Composable
 fun rememberSosCallAction(
     phoneNumber: String,
+    onError: (String) -> Unit,
+    latitude: Double? = null,
+    longitude: Double? = null
+): () -> Unit {
+    val incidents = LocalIncidentViewModel.current
+    return {
+        val number = normalizePhoneNumber(phoneNumber)
+        when {
+            number.isBlank() -> onError("Add an SOS contact from your Profile first.")
+            incidents == null -> onError("Sign in before starting SOS.")
+            else -> incidents.startSos(number, latitude, longitude)
+        }
+    }
+}
+
+@Composable
+internal fun rememberEmergencyCallAction(
+    phoneNumber: String,
     onError: (String) -> Unit
 ): () -> Unit {
     val context = LocalContext.current

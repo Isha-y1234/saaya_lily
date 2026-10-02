@@ -57,6 +57,8 @@ class Collection:
     def find_one_and_update(self, query, update, **options):
         document = next((doc for doc in self.documents if matches(doc, query)), None)
         if document is None:
+            if not options.get("upsert", False):
+                return None
             document = {"_id": ObjectId(), **query, **update.get("$setOnInsert", {})}
             self.documents.append(document)
         document.update(update.get("$set", {}))

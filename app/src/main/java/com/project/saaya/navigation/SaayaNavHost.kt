@@ -21,6 +21,10 @@ import com.project.saaya.ui.state.OnboardingState
 import com.project.saaya.ui.state.AuthViewModel
 import com.project.saaya.ui.state.TrustedCircleViewModel
 import com.project.saaya.data.remote.TrustedCircleDependencies
+import com.project.saaya.data.remote.IncidentApiService
+import com.project.saaya.data.repository.IncidentRepository
+import com.project.saaya.ui.state.IncidentViewModel
+import com.project.saaya.ui.sos.IncidentSosHost
 import kotlinx.coroutines.launch
 
 private object Routes {
@@ -91,6 +95,15 @@ fun SaayaNavHost(
                 Routes.Community
             }
 
+        val incidentFactory = remember(user.id, authViewModel.retrofit) {
+            IncidentViewModel.Factory(IncidentRepository(
+                authViewModel.retrofit.create(IncidentApiService::class.java), user.id
+            ))
+        }
+        val incidentViewModel: IncidentViewModel = viewModel(
+            key = "incidents:${user.id}", factory = incidentFactory
+        )
+        IncidentSosHost(incidentViewModel) {
         NavHost(
             navController = navController,
             startDestination = startDestination
@@ -215,6 +228,7 @@ fun SaayaNavHost(
                     trustedCircleViewModel = trustedCircleViewModel
                 )
             }
+        }
         }
     }
 }
