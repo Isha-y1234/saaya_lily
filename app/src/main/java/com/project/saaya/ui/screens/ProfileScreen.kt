@@ -70,7 +70,8 @@ fun ProfileScreen(
     onTrustedCircleClick: () -> Unit,
     onChatClick: () -> Unit,
     onSaveSosContact: (String) -> Unit,
-    onResetOnboarding: () -> Unit
+    onResetOnboarding: () -> Unit,
+    onNotificationSettings: () -> Unit = {}
 ) {
 
     var showResetDialog by rememberSaveable {
@@ -363,6 +364,7 @@ fun ProfileScreen(
                 currentNumber = profile.sosContactNumber,
                 onSave = onSaveSosContact
             )
+            TextButton(onClick = onNotificationSettings) { Text("Emergency notifications") }
 
             Spacer(
                 Modifier.height(22.dp)

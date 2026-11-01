@@ -56,5 +56,7 @@ def sign_out(
     credentials: Annotated[HTTPAuthorizationCredentials, Depends(bearer)],
     database=Depends(get_database),
 ):
-    database["auth_sessions"].delete_one({"tokenHash": hash_session_token(credentials.credentials)})
+    session_hash = hash_session_token(credentials.credentials)
+    database["auth_sessions"].delete_one({"tokenHash": session_hash})
+    database["device_tokens"].delete_many({"sessionHash": session_hash, "userId": str(user["_id"])})
     return Response(status_code=204)

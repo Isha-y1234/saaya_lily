@@ -26,6 +26,16 @@ import com.project.saaya.data.repository.IncidentRepository
 import com.project.saaya.ui.state.IncidentViewModel
 import com.project.saaya.ui.sos.IncidentSosHost
 import kotlinx.coroutines.launch
+import androidx.compose.runtime.LaunchedEffect
+import androidx.navigation.NavType
+import androidx.navigation.navArgument
+import com.project.saaya.notifications.FcmRegistrationEffect
+import com.project.saaya.notifications.SosNotificationPayload
+import com.project.saaya.data.remote.NotificationApiService
+import com.project.saaya.data.remote.SaayaApiService
+import com.project.saaya.data.repository.FastApiTrustedContactJsonMapper
+import com.project.saaya.data.repository.TrustedCircleRepository
+import com.project.saaya.ui.state.NotificationSettingsViewModel
 
 private object Routes {
     const val Community = "onboarding/community"
@@ -38,12 +48,16 @@ private object Routes {
 
     const val Chat = "chat"
     const val TrustedCircle = "trusted_circle"
+    const val NotificationSettings = "notification_settings"
+    const val IncidentAlert = "incident_alert/{incidentId}"
 }
 
 @Composable
 fun SaayaNavHost(
     repository: UserPreferencesRepository,
-    authViewModel: AuthViewModel
+    authViewModel: AuthViewModel,
+    pendingSosAlert: SosNotificationPayload? = null,
+    onSosAlertHandled: () -> Unit = {}
 ) {
     val authState by authViewModel.uiState.collectAsState()
     val activityContext = LocalContext.current
@@ -82,6 +96,20 @@ fun SaayaNavHost(
     // Drop the previous account's navigation and ViewModels on sign-out/account switch.
     key(user.id) {
         val navController = rememberNavController()
+        FcmRegistrationEffect(user.id, currentProfile.onboardingComplete)
+        val notificationApi = remember(authViewModel.retrofit) {
+            authViewModel.retrofit.create(NotificationApiService::class.java)
+        }
+        LaunchedEffect(pendingSosAlert, user.id, currentProfile.onboardingComplete) {
+            val alert = pendingSosAlert ?: return@LaunchedEffect
+            val destination = alert.destinationFor(user.id, currentProfile.onboardingComplete)
+            if (destination != null) {
+                navController.navigate(destination) { launchSingleTop = true }
+                onSosAlertHandled()
+            } else if (!alert.belongsTo(user.id)) {
+                onSosAlertHandled()
+            }
+        }
         val coroutineScope = rememberCoroutineScope()
 
         val onboardingState = remember {
@@ -206,6 +234,7 @@ fun SaayaNavHost(
                             repository.updateSosContact(phoneNumber)
                         }
                     },
+                    onNotificationSettings = { navController.navigate(Routes.NotificationSettings) },
                     onResetOnboarding = {
                         authViewModel.signOut()
                     }
@@ -227,6 +256,18 @@ fun SaayaNavHost(
                     onBack = { navController.popBackStack() },
                     trustedCircleViewModel = trustedCircleViewModel
                 )
+            }
+            composable(Routes.IncidentAlert, arguments = listOf(navArgument("incidentId") { type = NavType.StringType })) { entry ->
+                IncidentAlertScreen(entry.arguments?.getString("incidentId").orEmpty(), notificationApi,
+                    onBack = { navController.popBackStack() })
+            }
+            composable(Routes.NotificationSettings) {
+                val factory = remember(user.id) {
+                    NotificationSettingsViewModel.Factory(notificationApi, TrustedCircleRepository(
+                        authViewModel.retrofit.create(SaayaApiService::class.java), FastApiTrustedContactJsonMapper, user.id))
+                }
+                val notifications: NotificationSettingsViewModel = viewModel(key = "notification-settings:${user.id}", factory = factory)
+                NotificationSettingsScreen(notifications, onBack = { navController.popBackStack() })
             }
         }
         }

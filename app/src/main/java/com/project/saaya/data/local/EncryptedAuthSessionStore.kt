@@ -19,10 +19,9 @@ class EncryptedAuthSessionStore(context: Context) : AuthSessionStore {
     private val file = AtomicFile(File(context.noBackupFilesDir, "saaya_auth_session"))
     private val gson = Gson()
 
-    @Synchronized
-    override fun read(): AuthSession? {
-        if (!file.baseFile.exists()) return null
-        return try {
+    override fun read(): AuthSession? = synchronized(STORE_LOCK) {
+        if (!file.baseFile.exists()) return@synchronized null
+        try {
             val buffer = ByteBuffer.wrap(file.readFully())
             val ivLength = buffer.int
             require(ivLength == 12 && buffer.remaining() > ivLength)
@@ -41,8 +40,7 @@ class EncryptedAuthSessionStore(context: Context) : AuthSessionStore {
         }
     }
 
-    @Synchronized
-    override fun write(session: AuthSession) {
+    override fun write(session: AuthSession): Unit = synchronized(STORE_LOCK) {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key())
         val encrypted = cipher.doFinal(gson.toJson(session).toByteArray(Charsets.UTF_8))
@@ -58,7 +56,7 @@ class EncryptedAuthSessionStore(context: Context) : AuthSessionStore {
         }
     }
 
-    @Synchronized override fun clear() { file.delete() }
+    override fun clear(): Unit = synchronized(STORE_LOCK) { file.delete() }
 
     private fun key(): SecretKey {
         val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -71,5 +69,9 @@ class EncryptedAuthSessionStore(context: Context) : AuthSessionStore {
         }.generateKey()
     }
 
-    private companion object { const val KEY_ALIAS = "saaya_auth_session_key" }
+    private companion object {
+        const val KEY_ALIAS = "saaya_auth_session_key"
+        // Authentication, background token work, and message delivery share the same AtomicFile/Keystore key.
+        val STORE_LOCK = Any()
+    }
 }

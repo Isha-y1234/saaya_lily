@@ -16,11 +16,13 @@ import com.project.saaya.data.repository.AuthRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import retrofit2.Retrofit
+import com.project.saaya.notifications.FcmTokenSync
 
 class AuthViewModel(
     private val repository: AuthRepository,
     private val google: GoogleSignInManager,
-    val retrofit: Retrofit
+    val retrofit: Retrofit,
+    private val onLocalSignOut: () -> Unit = {}
 ) : ViewModel() {
     val uiState = repository.state
 
@@ -51,9 +53,15 @@ class AuthViewModel(
 
     fun signOut() {
         if (uiState.value.isLoading) return
+        runCatching { onLocalSignOut() }
         repository.beginSignIn()
         viewModelScope.launch {
-            repository.signOut()
+            try {
+                repository.signOut()
+            } finally {
+                // Clear any notification delivered between the initial cleanup and session removal.
+                runCatching { onLocalSignOut() }
+            }
             try {
                 google.clearCredentialState()
             } catch (cancelled: CancellationException) {
@@ -78,7 +86,8 @@ class AuthViewModel(
                 clearProfile = { preferences.clearUserData() }
             )
             @Suppress("UNCHECKED_CAST")
-            return AuthViewModel(repository, GoogleSignInManager(context.applicationContext), retrofit) as T
+            return AuthViewModel(repository, GoogleSignInManager(context.applicationContext), retrofit,
+                onLocalSignOut = { FcmTokenSync.localSignOut(context.applicationContext) }) as T
         }
     }
 }

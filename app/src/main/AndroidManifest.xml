@@ -24,8 +24,16 @@
         <receiver
             android:name=".ui.screens.JourneyCheckInReceiver"
             android:exported="false" />
+        <service android:name=".notifications.SaayaMessagingService" android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+        <meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="saaya_sos" />
+        <meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@drawable/ic_sos_notification" />
         <activity
             android:name=".MainActivity"
+            android:launchMode="singleTop"
             android:exported="true"
             android:theme="@style/Theme.SAAYA">
             <intent-filter>

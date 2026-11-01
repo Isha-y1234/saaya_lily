@@ -1,13 +1,14 @@
 from datetime import datetime, timezone
 
 from bson import ObjectId
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
 from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
 from app.auth import CurrentUser
 from app.database import get_database
 from app.models.incident import IncidentCreate, IncidentResponse, IncidentsResponse, serialize_incident
+from app.notifications import notify_sos_safely
 
 
 router = APIRouter(prefix="/incidents", tags=["Incidents"])
@@ -20,7 +21,8 @@ def incident_id(value: str) -> ObjectId:
 
 
 @router.post("", response_model=IncidentResponse, status_code=201)
-def create_incident(body: IncidentCreate, response: Response, user: CurrentUser, database=Depends(get_database)):
+def create_incident(body: IncidentCreate, response: Response, request: Request, background_tasks: BackgroundTasks,
+                    user: CurrentUser, database=Depends(get_database)):
     collection = database["incidents"]
     active_query = {"ownerId": str(user["_id"]), "status": "ACTIVE"}
     existing = collection.find_one(active_query)
@@ -39,6 +41,7 @@ def create_incident(body: IncidentCreate, response: Response, user: CurrentUser,
             raise
         response.status_code = 200
         return serialize_incident(existing)
+    background_tasks.add_task(notify_sos_safely, database, document, request.app.state.sos_notifier)
     return serialize_incident(document)
 
 

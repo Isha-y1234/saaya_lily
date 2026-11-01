@@ -1,4 +1,5 @@
 from contextlib import asynccontextmanager
+import logging
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -10,22 +11,35 @@ from app.config import load_settings
 from app.routes.contacts import router
 from app.routes.users import router as users_router
 from app.routes.incidents import router as incidents_router
+from app.routes.devices import router as devices_router
+from app.routes.notification_links import router as notification_links_router
+from app.routes.incident_alerts import router as incident_alerts_router
+from app.notifications import SosNotifier, fcm_readiness, initialize_fcm
+
+
+logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = load_settings()
-    client = MongoClient(
-        settings.mongodb_uri,
-        connect=False,
-        tz_aware=True,
-        serverSelectionTimeoutMS=5000,
-        connectTimeoutMS=5000,
-        socketTimeoutMS=5000,
-    )
+    try:
+        client = MongoClient(
+            settings.mongodb_uri,
+            connect=False,
+            tz_aware=True,
+            serverSelectionTimeoutMS=5000,
+            connectTimeoutMS=5000,
+            socketTimeoutMS=5000,
+        )
+    except (PyMongoError, ValueError):
+        logger.error("MongoDB client initialization failed; check MONGODB_URI")
+        raise RuntimeError("MongoDB client initialization failed; check MONGODB_URI") from None
     try:
         app.state.database = client[settings.mongodb_database]
         app.state.settings = settings
+        app.state.sos_notifier = SosNotifier(initialize_fcm(settings))
+        app.state.fcm_readiness = fcm_readiness(settings, app.state.sos_notifier.firebase_app)
         app.state.database["users"].create_index("googleSub", unique=True)
         app.state.database["auth_sessions"].create_index("tokenHash", unique=True)
         app.state.database["auth_sessions"].create_index("expiresAt", expireAfterSeconds=0)
@@ -33,7 +47,17 @@ async def lifespan(app: FastAPI):
             "ownerId", unique=True, partialFilterExpression={"status": "ACTIVE"}, name="one_active_incident_per_user"
         )
         app.state.database["incidents"].create_index([("ownerId", 1), ("createdAt", -1)])
+        app.state.database["device_tokens"].create_index("token", unique=True)
+        app.state.database["device_tokens"].create_index("userId")
+        app.state.database["notification_codes"].create_index("userId", unique=True)
+        app.state.database["notification_codes"].create_index("code", unique=True)
+        app.state.database["notification_links"].create_index([("ownerId", 1), ("contactId", 1)], unique=True)
+        app.state.database["incident_notification_recipients"].create_index([("incidentId", 1), ("recipientId", 1)], unique=True)
         yield
+    except (PyMongoError, ValueError):
+        message = "MongoDB startup failed; check database configuration, network access, permissions and indexes"
+        logger.error(message)
+        raise RuntimeError(message) from None
     finally:
         client.close()
 
@@ -49,6 +73,9 @@ app.add_middleware(
 app.include_router(router)
 app.include_router(users_router)
 app.include_router(incidents_router)
+app.include_router(devices_router)
+app.include_router(notification_links_router)
+app.include_router(incident_alerts_router)
 
 
 @app.exception_handler(PyMongoError)
@@ -61,3 +88,9 @@ async def database_error_handler(request: Request, error: PyMongoError) -> JSONR
 def health(request: Request) -> dict[str, str]:
     request.app.state.database.command("ping")
     return {"status": "ok"}
+
+
+@app.get("/health/fcm", tags=["Health"])
+def fcm_health(request: Request) -> dict[str, str | bool]:
+    # Keep /health database-based: optional FCM failure must not take SOS offline.
+    return request.app.state.fcm_readiness

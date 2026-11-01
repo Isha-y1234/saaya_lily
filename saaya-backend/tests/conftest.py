@@ -20,8 +20,16 @@ TEST_CLIENT_ID = "test-only.apps.googleusercontent.com"
 
 def matches(document, query):
     for key, value in query.items():
-        if isinstance(value, dict) and "$gt" in value:
-            if key not in document or document[key] <= value["$gt"]:
+        if key == "$or":
+            if not any(matches(document, branch) for branch in value):
+                return False
+            continue
+        if isinstance(value, dict):
+            if "$gt" in value and (key not in document or document[key] <= value["$gt"]):
+                return False
+            if "$lte" in value and (key not in document or document[key] > value["$lte"]):
+                return False
+            if "$lt" in value and (key not in document or document[key] >= value["$lt"]):
                 return False
         elif document.get(key) != value:
             return False
@@ -59,8 +67,15 @@ class Collection:
         if document is None:
             if not options.get("upsert", False):
                 return None
-            document = {"_id": ObjectId(), **query, **update.get("$setOnInsert", {})}
+            document = {"_id": ObjectId(), **{key: value for key, value in query.items()
+                        if not key.startswith("$") and not isinstance(value, dict)},
+                        **update.get("$setOnInsert", {})}
             self.documents.append(document)
+        # Model Mongo's unique-token constraint for registration/reassignment tests.
+        if "token" in query and any(doc is not document and doc.get("token") == query["token"] for doc in self.documents):
+            self.documents.remove(document)
+            from pymongo.errors import DuplicateKeyError
+            raise DuplicateKeyError("test-only token uniqueness")
         document.update(update.get("$set", {}))
         return document.copy()
 
@@ -70,6 +85,12 @@ class Collection:
             return SimpleNamespace(deleted_count=0)
         self.documents.remove(document)
         return SimpleNamespace(deleted_count=1)
+
+    def delete_many(self, query):
+        matching = [document for document in self.documents if matches(document, query)]
+        for document in matching:
+            self.documents.remove(document)
+        return SimpleNamespace(deleted_count=len(matching))
 
 
 class Database(dict):
