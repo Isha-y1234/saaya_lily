@@ -1,6 +1,6 @@
 import os
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -16,6 +16,9 @@ class Settings:
     mongodb_database: str
     google_web_client_id: str
     firebase_service_account_file: str = ""
+    livekit_url: str = ""
+    livekit_api_key: str = field(default="", repr=False)
+    livekit_api_secret: str = field(default="", repr=False)
 
 
 def load_settings() -> Settings:
@@ -42,4 +45,7 @@ def load_settings() -> Settings:
         # Match dotenv resolution, independent of the process's working directory.
         credential_file = str(path if path.is_absolute() else BACKEND_ROOT / path)
     return Settings(mongodb_uri=uri, mongodb_database=database, google_web_client_id=google_client_id,
-                    firebase_service_account_file=credential_file)
+                    firebase_service_account_file=credential_file,
+                    livekit_url=os.getenv("LIVEKIT_URL", "").strip(),
+                    livekit_api_key=os.getenv("LIVEKIT_API_KEY", "").strip(),
+                    livekit_api_secret=os.getenv("LIVEKIT_API_SECRET", "").strip())

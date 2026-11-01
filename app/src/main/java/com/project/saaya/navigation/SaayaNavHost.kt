@@ -36,6 +36,8 @@ import com.project.saaya.data.remote.SaayaApiService
 import com.project.saaya.data.repository.FastApiTrustedContactJsonMapper
 import com.project.saaya.data.repository.TrustedCircleRepository
 import com.project.saaya.ui.state.NotificationSettingsViewModel
+import com.project.saaya.data.remote.LiveSafetyApiService
+import com.project.saaya.data.repository.LiveSafetyRepository
 
 private object Routes {
     const val Community = "onboarding/community"
@@ -50,6 +52,8 @@ private object Routes {
     const val TrustedCircle = "trusted_circle"
     const val NotificationSettings = "notification_settings"
     const val IncidentAlert = "incident_alert/{incidentId}"
+    const val LiveSafety = "live_safety/{incidentId}"
+    const val LiveSafetyList = "live_safety_sessions"
 }
 
 @Composable
@@ -131,7 +135,9 @@ fun SaayaNavHost(
         val incidentViewModel: IncidentViewModel = viewModel(
             key = "incidents:${user.id}", factory = incidentFactory
         )
-        IncidentSosHost(incidentViewModel) {
+        IncidentSosHost(incidentViewModel, onLiveSafetyRequested = {
+            navController.navigate("live_safety/$it") { launchSingleTop = true }
+        }) {
         NavHost(
             navController = navController,
             startDestination = startDestination
@@ -172,6 +178,7 @@ fun SaayaNavHost(
                     onActivityClick = { navController.navigate(Routes.Activity) { launchSingleTop = true } },
                     onProfileClick = { navController.navigate(Routes.Profile) { launchSingleTop = true } },
                     onChatClick = { navController.navigate(Routes.Chat) },
+                    onLiveSafetyClick = { navController.navigate("live_safety/$it") { launchSingleTop = true } },
                     onTrustedCircleClick = { navController.navigate(Routes.TrustedCircle) },
                     onSaveSosContact = { phoneNumber ->
                         coroutineScope.launch {
@@ -259,7 +266,23 @@ fun SaayaNavHost(
             }
             composable(Routes.IncidentAlert, arguments = listOf(navArgument("incidentId") { type = NavType.StringType })) { entry ->
                 IncidentAlertScreen(entry.arguments?.getString("incidentId").orEmpty(), notificationApi,
-                    onBack = { navController.popBackStack() })
+                    onBack = { navController.popBackStack() },
+                    onWatchLive = { navController.navigate("live_safety/${entry.arguments?.getString("incidentId")}") })
+            }
+            composable(Routes.LiveSafety, arguments = listOf(navArgument("incidentId") { type = NavType.StringType })) { entry ->
+                val id = entry.arguments?.getString("incidentId").orEmpty()
+                val liveRepository = remember(authViewModel.retrofit) {
+                    LiveSafetyRepository(authViewModel.retrofit.create(LiveSafetyApiService::class.java))
+                }
+                LiveSafetyScreen(id, liveRepository, onBack = { navController.popBackStack() },
+                    onEndIncident = { incidentViewModel.endIncident(id) })
+            }
+            composable(Routes.LiveSafetyList) {
+                val liveRepository = remember(authViewModel.retrofit) {
+                    LiveSafetyRepository(authViewModel.retrofit.create(LiveSafetyApiService::class.java))
+                }
+                LiveSafetyListScreen(liveRepository, onBack = { navController.popBackStack() },
+                    onOpen = { navController.navigate("live_safety/$it") })
             }
             composable(Routes.NotificationSettings) {
                 val factory = remember(user.id) {
@@ -267,7 +290,8 @@ fun SaayaNavHost(
                         authViewModel.retrofit.create(SaayaApiService::class.java), FastApiTrustedContactJsonMapper, user.id))
                 }
                 val notifications: NotificationSettingsViewModel = viewModel(key = "notification-settings:${user.id}", factory = factory)
-                NotificationSettingsScreen(notifications, onBack = { navController.popBackStack() })
+                NotificationSettingsScreen(notifications, onBack = { navController.popBackStack() },
+                    onLiveSessions = { navController.navigate(Routes.LiveSafetyList) })
             }
         }
         }

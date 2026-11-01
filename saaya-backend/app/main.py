@@ -1,5 +1,7 @@
 from contextlib import asynccontextmanager
 import logging
+import asyncio
+from contextlib import suppress
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -15,6 +17,8 @@ from app.routes.devices import router as devices_router
 from app.routes.notification_links import router as notification_links_router
 from app.routes.incident_alerts import router as incident_alerts_router
 from app.notifications import SosNotifier, fcm_readiness, initialize_fcm
+from app.live_safety import LiveSafetyService
+from app.routes.live_safety import router as live_safety_router
 
 
 logger = logging.getLogger(__name__)
@@ -40,6 +44,7 @@ async def lifespan(app: FastAPI):
         app.state.settings = settings
         app.state.sos_notifier = SosNotifier(initialize_fcm(settings))
         app.state.fcm_readiness = fcm_readiness(settings, app.state.sos_notifier.firebase_app)
+        app.state.live_safety = LiveSafetyService(settings)
         app.state.database["users"].create_index("googleSub", unique=True)
         app.state.database["auth_sessions"].create_index("tokenHash", unique=True)
         app.state.database["auth_sessions"].create_index("expiresAt", expireAfterSeconds=0)
@@ -53,7 +58,22 @@ async def lifespan(app: FastAPI):
         app.state.database["notification_codes"].create_index("code", unique=True)
         app.state.database["notification_links"].create_index([("ownerId", 1), ("contactId", 1)], unique=True)
         app.state.database["incident_notification_recipients"].create_index([("incidentId", 1), ("recipientId", 1)], unique=True)
-        yield
+        app.state.database["livekit_sessions"].create_index("incidentId", unique=True)
+        app.state.database["livekit_participants"].create_index([("incidentId", 1), ("identity", 1)], unique=True)
+        async def reconcile_live_sessions():
+            while True:
+                try:
+                    await asyncio.to_thread(app.state.live_safety.reconcile, app.state.database)
+                except Exception:
+                    logger.warning("Live safety reconciliation will retry")
+                await asyncio.sleep(10)
+        cleanup = asyncio.create_task(reconcile_live_sessions())
+        try:
+            yield
+        finally:
+            cleanup.cancel()
+            with suppress(asyncio.CancelledError):
+                await cleanup
     except (PyMongoError, ValueError):
         message = "MongoDB startup failed; check database configuration, network access, permissions and indexes"
         logger.error(message)
@@ -76,6 +96,7 @@ app.include_router(incidents_router)
 app.include_router(devices_router)
 app.include_router(notification_links_router)
 app.include_router(incident_alerts_router)
+app.include_router(live_safety_router)
 
 
 @app.exception_handler(PyMongoError)
@@ -94,3 +115,8 @@ def health(request: Request) -> dict[str, str]:
 def fcm_health(request: Request) -> dict[str, str | bool]:
     # Keep /health database-based: optional FCM failure must not take SOS offline.
     return request.app.state.fcm_readiness
+
+
+@app.get("/health/live", tags=["Health"])
+def live_health(request: Request):
+    return {"status": request.app.state.live_safety.status, "deliveryVerified": False}

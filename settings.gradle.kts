@@ -19,6 +19,8 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // Official LiveKit SDK's audio routing dependency is hosted on JitPack.
+        maven("https://jitpack.io") { content { includeGroup("com.github.davidliu") } }
     }
 }
 

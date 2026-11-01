@@ -82,6 +82,7 @@ fun HomeScreen(
     onChatClick: () -> Unit,
     onTrustedCircleClick: () -> Unit,
     onSaveSosContact: (String) -> Unit,
+    onLiveSafetyClick: (String) -> Unit = {},
     onResetOnboarding: () -> Unit
 ) {
 
@@ -229,6 +230,8 @@ fun HomeScreen(
                     enabled = !incidentState.isLoading,
                     modifier = Modifier.fillMaxWidth()
                 ) { Text("End SOS") }
+                TextButton(onClick = { incidentState.activeIncident?.let { onLiveSafetyClick(it.id) } },
+                    modifier = Modifier.fillMaxWidth()) { Text("Share live safety") }
             }
 
             Spacer(

@@ -1,0 +1,132 @@
+package com.project.saaya.ui.state
+
+import com.project.saaya.data.model.IncidentsResponse
+import com.project.saaya.data.remote.LiveSafetyApiService
+import com.project.saaya.data.remote.LiveSafetyJoin
+import com.project.saaya.data.remote.LiveSafetyStatus
+import com.project.saaya.data.repository.LiveSafetyRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.*
+import okhttp3.ResponseBody.Companion.toResponseBody
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+import retrofit2.Response
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class LiveSafetyViewModelTest {
+    private val dispatcher = StandardTestDispatcher()
+    private val api = FakeApi()
+    private val media = FakeMedia()
+    private lateinit var model: LiveSafetyViewModel
+    private val id = "507f1f77bcf86cd799439011"
+
+    @Before fun setup() {
+        Dispatchers.setMain(dispatcher)
+        model = LiveSafetyViewModel(LiveSafetyRepository(api), media)
+    }
+    @After fun cleanup() { model.leave(); Dispatchers.resetMain() }
+
+    @Test fun viewerSubscribesWithoutCameraOrMicrophonePermission() = runTest(dispatcher) {
+        model.join(id, publishingPermission = false)
+        runCurrent()
+        assertTrue(model.uiState.value.joined)
+        assertFalse(media.publishing)
+        assertEquals(1, api.joins)
+        model.leave()
+        assertFalse(model.uiState.value.joined)
+        assertTrue(media.disconnected)
+    }
+
+    @Test fun senderNeedsBothPermissionsBeforeRequestingToken() = runTest(dispatcher) {
+        api.role = "publisher"
+        model.join(id, publishingPermission = false)
+        runCurrent()
+        assertEquals(0, api.joins)
+        assertFalse(model.uiState.value.joined)
+        assertNotNull(model.uiState.value.error)
+        model.join(id, publishingPermission = true)
+        runCurrent()
+        assertTrue(media.publishing)
+        assertTrue(model.uiState.value.joined)
+        model.leave()
+    }
+
+    @Test fun endedIncidentCannotJoinAndEndingDisconnectsAnExistingViewer() = runTest(dispatcher) {
+        api.active = false
+        model.join(id, false)
+        runCurrent()
+        assertTrue(model.uiState.value.ended)
+        assertEquals(0, api.joins)
+        api.active = true
+        model.join(id, false)
+        runCurrent()
+        api.active = false
+        advanceTimeBy(5001)
+        runCurrent()
+        assertTrue(model.uiState.value.ended)
+        assertTrue(media.disconnected)
+    }
+
+    @Test fun lostAuthorizationFailsClosedWithoutLeakingToken() = runTest(dispatcher) {
+        model.join(id, false)
+        runCurrent()
+        api.denied = true
+        advanceTimeBy(5001)
+        runCurrent()
+        assertFalse(model.uiState.value.joined)
+        assertTrue(media.disconnected)
+        assertFalse(model.uiState.value.error.orEmpty().contains("test-media-token"))
+    }
+
+    @Test fun mediaFailureIsRecoverableAndDoesNotExposeSdkError() = runTest(dispatcher) {
+        media.fail = true
+        model.join(id, false)
+        runCurrent()
+        assertFalse(model.uiState.value.joined)
+        assertFalse(model.uiState.value.error.orEmpty().contains("test-media-token"))
+        media.fail = false
+        model.join(id, false)
+        runCurrent()
+        assertTrue(model.uiState.value.joined)
+        model.leave()
+    }
+
+    @Test fun mismatchedIncidentCannotSupplyConnectionCredentials() = runTest(dispatcher) {
+        api.responseId = "different-incident"
+        model.join(id, false)
+        runCurrent()
+        assertEquals(0, api.joins)
+        assertFalse(model.uiState.value.joined)
+    }
+
+    private class FakeApi : LiveSafetyApiService {
+        var role = "viewer"
+        var active = true
+        var joins = 0
+        var denied = false
+        var responseId = "507f1f77bcf86cd799439011"
+        override suspend fun activeIncidents() = Response.success(IncidentsResponse(emptyList()))
+        override suspend fun status(incidentId: String): Response<LiveSafetyStatus> =
+            if (denied) Response.error(404, "Unavailable".toResponseBody())
+            else Response.success(LiveSafetyStatus(responseId, active, "configured", role))
+        override suspend fun join(incidentId: String): Response<LiveSafetyJoin> {
+            joins++
+            return Response.success(LiveSafetyJoin(responseId, "wss://test-only.livekit.cloud", "test-media-token", role, 120))
+        }
+    }
+    private class FakeMedia : SafetyMedia {
+        var publishing = false
+        var disconnected = false
+        var fail = false
+        override suspend fun connect(url: String, token: String, publish: Boolean) {
+            if (fail) error("test-media-token")
+            publishing = publish
+            disconnected = false
+        }
+        override fun disconnect() { disconnected = true }
+        override fun release() { disconnected = true }
+    }
+}

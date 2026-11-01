@@ -1,0 +1,17 @@
+package com.project.saaya.data.remote
+
+import retrofit2.Response
+import retrofit2.http.GET
+import retrofit2.http.POST
+import retrofit2.http.Path
+import com.project.saaya.data.model.IncidentsResponse
+
+data class LiveSafetyStatus(val incidentId: String, val active: Boolean, val readiness: String, val role: String)
+// Avoid a data class: generated toString() must never include a media credential.
+class LiveSafetyJoin(val incidentId: String, val url: String, val token: String, val role: String, val expiresIn: Int)
+
+interface LiveSafetyApiService {
+    @GET("live-safety/incidents") suspend fun activeIncidents(): Response<IncidentsResponse>
+    @GET("incidents/{id}/live") suspend fun status(@Path("id") incidentId: String): Response<LiveSafetyStatus>
+    @POST("incidents/{id}/live/join") suspend fun join(@Path("id") incidentId: String): Response<LiveSafetyJoin>
+}

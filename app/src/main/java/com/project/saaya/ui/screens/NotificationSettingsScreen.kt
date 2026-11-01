@@ -30,7 +30,8 @@ import androidx.compose.ui.unit.dp
 import com.project.saaya.ui.state.NotificationSettingsViewModel
 
 @Composable
-fun NotificationSettingsScreen(viewModel: NotificationSettingsViewModel, onBack: () -> Unit) {
+fun NotificationSettingsScreen(viewModel: NotificationSettingsViewModel, onBack: () -> Unit,
+                                onLiveSessions: () -> Unit = {}) {
     val state by viewModel.uiState.collectAsState()
     val context = LocalContext.current
     var recipientCode by rememberSaveable { mutableStateOf("") }
@@ -39,6 +40,7 @@ fun NotificationSettingsScreen(viewModel: NotificationSettingsViewModel, onBack:
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         TextButton(onClick = onBack) { Text("Back") }
         Text("Emergency notifications", style = MaterialTheme.typography.headlineSmall)
+        TextButton(onClick = onLiveSessions) { Text("View live safety sessions") }
         Text("Allow notifications on this phone to receive SOS alerts.")
         TextButton(onClick = {
             val intent = if (Build.VERSION.SDK_INT >= 26) Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)

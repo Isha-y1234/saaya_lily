@@ -17,7 +17,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Modifier
 import com.project.saaya.ui.state.IncidentViewModel
@@ -26,10 +31,26 @@ val LocalIncidentViewModel = staticCompositionLocalOf<IncidentViewModel?> { null
 
 /** One authenticated SOS host serves every existing SOS button and survives screen navigation. */
 @Composable
-fun IncidentSosHost(viewModel: IncidentViewModel, content: @Composable () -> Unit) {
+fun IncidentSosHost(viewModel: IncidentViewModel, onLiveSafetyRequested: (String) -> Unit = {},
+                    content: @Composable () -> Unit) {
     val state by viewModel.uiState.collectAsState()
     var callError by remember { mutableStateOf<String?>(null) }
     val call = rememberEmergencyCallAction(state.pendingCallNumber.orEmpty()) { callError = it }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var pendingLiveIncident by rememberSaveable { mutableStateOf<String?>(null) }
+    val currentIncident by rememberUpdatedState(state.activeIncident)
+    val openLive by rememberUpdatedState(onLiveSafetyRequested)
+    DisposableEffect(lifecycle, viewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val incidentId = pendingLiveIncident
+                pendingLiveIncident = null
+                if (incidentId != null && currentIncident?.id == incidentId) openLive(incidentId)
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
 
     DisposableEffect(viewModel) {
         onDispose { viewModel.clearSessionState() }
@@ -37,6 +58,8 @@ fun IncidentSosHost(viewModel: IncidentViewModel, content: @Composable () -> Uni
     LaunchedEffect(viewModel) { viewModel.refresh() }
     LaunchedEffect(state.pendingCallNumber) {
         if (state.pendingCallNumber != null) {
+            // Offer live publishing after the cellular call/dialler returns, never delay it.
+            pendingLiveIncident = state.activeIncident?.id
             // Consume before launching the call so recomposition cannot dial a second time.
             viewModel.consumeCall()
             call()

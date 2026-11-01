@@ -1,0 +1,48 @@
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Request, Response
+from fastapi.security import HTTPAuthorizationCredentials
+from pydantic import BaseModel, ConfigDict
+
+from app.auth import CurrentUser, bearer, hash_session_token
+from app.database import get_database
+from app.live_safety import authorized_incident
+from app.models.incident import IncidentsResponse, serialize_incident
+
+router = APIRouter(tags=["Live safety"])
+
+
+class JoinRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+@router.get("/live-safety/incidents", response_model=IncidentsResponse)
+def active_live_incidents(user: CurrentUser, response: Response, database=Depends(get_database)):
+    response.headers["Cache-Control"] = "no-store"
+    user_id = str(user["_id"])
+    owners = {user_id}
+    for link in database["notification_links"].find({"recipientId": user_id}):
+        if database["trusted_contacts"].find_one({"_id": link["contactId"], "ownerId": link["ownerId"]}):
+            owners.add(link["ownerId"])
+    incidents = [serialize_incident(incident) for owner in sorted(owners)
+                 for incident in database["incidents"].find({"ownerId": owner, "status": "ACTIVE"})]
+    return IncidentsResponse(incidents=incidents)
+
+
+@router.get("/incidents/{id}/live")
+def live_status(id: str, user: CurrentUser, request: Request, response: Response, database=Depends(get_database)):
+    response.headers["Cache-Control"] = "no-store"
+    incident = authorized_incident(database, id, str(user["_id"]))
+    service = request.app.state.live_safety
+    return {"incidentId": id, "active": incident["status"] == "ACTIVE", "readiness": service.status,
+            "role": "publisher" if incident["ownerId"] == str(user["_id"]) else "viewer"}
+
+
+@router.post("/incidents/{id}/live/join")
+def join_live(id: str, user: CurrentUser, request: Request, response: Response,
+              credentials: Annotated[HTTPAuthorizationCredentials, Depends(bearer)],
+              database=Depends(get_database), body: JoinRequest | None = None):
+    response.headers["Cache-Control"] = "no-store"
+    incident = authorized_incident(database, id, str(user["_id"]))
+    return request.app.state.live_safety.join(database, incident, str(user["_id"]),
+                                             hash_session_token(credentials.credentials))

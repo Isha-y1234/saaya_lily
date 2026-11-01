@@ -1,0 +1,197 @@
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+
+import jwt
+import pytest
+
+from app.config import Settings
+from app.live_safety import LiveSafetyService
+
+TEST_SECRET = "test-only-livekit-signing-fixture-not-a-production-key"
+
+
+@pytest.fixture
+def live(client, monkeypatch):
+    class Rooms:
+        def __init__(self):
+            self.created, self.deleted, self.removed = [], [], []
+            self.fail = False
+            self.fail_close = False
+
+        async def __aenter__(self):
+            return SimpleNamespace(room=self)
+
+        async def __aexit__(self, *args):
+            pass
+
+        async def create_room(self, request):
+            if self.fail:
+                raise RuntimeError("test-private-sdk-error")
+            self.created.append(request.name)
+
+        async def remove_participant(self, request):
+            if self.fail_close:
+                raise RuntimeError("test-private-sdk-error")
+            self.removed.append(request)
+
+        async def delete_room(self, request):
+            self.deleted.append(request.room)
+
+    rooms = Rooms()
+    monkeypatch.setattr(LiveSafetyService, "_client", lambda self: rooms)
+    client.app.state.live_safety = LiveSafetyService(Settings(
+        "mongodb://localhost:27017", "test", "test.apps.googleusercontent.com",
+        livekit_url="wss://test-only.livekit.cloud", livekit_api_key="test-only-api-key", livekit_api_secret=TEST_SECRET))
+    return rooms
+
+
+def pair(client, sign_in):
+    owner, headers, _ = sign_in("live-sender")
+    recipient, recipient_headers, _ = sign_in("live-viewer")
+    contact = client.post("/contacts", headers=headers, json={"ownerId": owner, "name": "Viewer",
+        "relation": "Friend", "phone": "1234567890", "initials": "V"}).json()
+    code = client.get("/notification-links/code", headers=recipient_headers).json()["recipientCode"]
+    assert client.post("/notification-links", headers=headers,
+        json={"contactId": contact["_id"], "recipientCode": code}).status_code == 200
+    return owner, headers, recipient_headers, contact
+
+
+def decode(response):
+    return jwt.decode(response.json()["token"], TEST_SECRET, algorithms=["HS256"])
+
+
+def test_room_is_prepared_on_sos_resumed_and_permissions_are_minimal(client, database, sign_in, live):
+    _, owner, viewer, _ = pair(client, sign_in)
+    incident = client.post("/incidents", headers=owner, json={}).json()
+    id = incident["id"]
+    assert len(live.created) == 1
+    assert client.post("/incidents", headers=owner, json={}).json()["id"] == id
+    publisher = client.post(f"/incidents/{id}/live/join", headers=owner)
+    subscriber = client.post(f"/incidents/{id}/live/join", headers=viewer)
+    assert publisher.status_code == subscriber.status_code == 200
+    assert publisher.headers["cache-control"] == "no-store"
+    pub, sub = decode(publisher), decode(subscriber)
+    assert pub["video"]["room"] == sub["video"]["room"] == live.created[0]
+    assert len(set(live.created)) == 1
+    assert pub["video"]["canPublish"] is True and pub["video"]["canSubscribe"] is False
+    assert pub["video"]["canPublishSources"] == ["camera", "microphone"]
+    assert sub["video"]["canPublish"] is False and sub["video"]["canSubscribe"] is True
+    assert sub["video"]["canPublishData"] is False
+    assert not sub["video"].get("roomAdmin") and not sub["video"].get("roomCreate")
+    assert 0 < sub["exp"] - sub["nbf"] <= 120
+    assert database["incidents"].documents[0]["livekitRoomName"] == live.created[0]
+    assert "token" not in database["livekit_participants"].documents[0]
+    # No FCM device registration or successful push is needed for live authorization.
+    assert client.get("/live-safety/incidents", headers=viewer).json()["incidents"][0]["id"] == id
+
+
+def test_arbitrary_users_unlinked_contacts_and_expired_sessions_cannot_join(client, database, sign_in, live):
+    _, owner, viewer, contact = pair(client, sign_in)
+    id = client.post("/incidents", headers=owner, json={}).json()["id"]
+    _, stranger, _ = sign_in("stranger")
+    for suffix in ("/live", "/live/join"):
+        method = client.get if suffix == "/live" else client.post
+        assert method(f"/incidents/{id}{suffix}", headers=stranger).status_code == 404
+        assert method(f"/incidents/{id}{suffix}").status_code == 401
+    assert client.get("/live-safety/incidents", headers=stranger).json() == {"incidents": []}
+    assert client.get("/live-safety/incidents").status_code == 401
+    client.delete(f"/notification-links/{contact['_id']}", headers=owner)
+    assert client.post(f"/incidents/{id}/live/join", headers=viewer).status_code == 404
+    database["auth_sessions"].documents[0]["expiresAt"] = datetime.now(timezone.utc) - timedelta(seconds=1)
+    assert client.post(f"/incidents/{id}/live/join", headers=owner).status_code == 401
+
+
+def test_multiple_viewers_and_end_revokes_every_issued_identity(client, database, sign_in, live):
+    owner_id, owner, viewer, _ = pair(client, sign_in)
+    id = client.post("/incidents", headers=owner, json={}).json()["id"]
+    _, second_viewer, _ = sign_in("second-viewer")
+    contact = client.post("/contacts", headers=owner, json={"ownerId": owner_id, "name": "Second",
+        "relation": "Friend", "phone": "1234567890", "initials": "S"}).json()
+    code = client.get("/notification-links/code", headers=second_viewer).json()["recipientCode"]
+    client.post("/notification-links", headers=owner, json={"contactId": contact["_id"], "recipientCode": code})
+    responses = [client.post(f"/incidents/{id}/live/join", headers=h) for h in (owner, viewer, second_viewer)]
+    assert len({decode(r)["sub"] for r in responses}) == 3
+    assert client.patch(f"/incidents/{id}/end", headers=viewer).status_code == 404
+    assert client.patch(f"/incidents/{id}/end", headers=owner).status_code == 200
+    assert len(live.removed) == 3 and live.deleted == [live.created[0]]
+    assert all(r.revoke_token_ts > datetime.now(timezone.utc).timestamp() for r in live.removed)
+    for headers in (owner, viewer, second_viewer):
+        assert client.post(f"/incidents/{id}/live/join", headers=headers).status_code == 409
+        assert client.get(f"/incidents/{id}/live", headers=headers).json()["active"] is False
+    assert client.get("/live-safety/incidents", headers=viewer).json() == {"incidents": []}
+    assert database["livekit_sessions"].documents[0]["status"] == "CLOSED"
+
+
+def test_room_failures_do_not_break_sos_and_cleanup_retries(client, database, sign_in, live, caplog):
+    _, owner, viewer, _ = pair(client, sign_in)
+    live.fail = True
+    created = client.post("/incidents", headers=owner, json={})
+    assert created.status_code == 201
+    id = created.json()["id"]
+    assert client.post(f"/incidents/{id}/live/join", headers=viewer).status_code == 503
+    live.fail = False
+    assert client.post(f"/incidents/{id}/live/join", headers=owner).status_code == 200
+    live.fail_close = True
+    assert client.patch(f"/incidents/{id}/end", headers=owner).status_code == 200
+    assert database["livekit_sessions"].documents[0]["status"] == "CLOSE_PENDING"
+    assert client.post(f"/incidents/{id}/live/join", headers=owner).status_code == 409
+    live.fail_close = False
+    client.app.state.live_safety.reconcile(database)
+    assert database["livekit_sessions"].documents[0]["status"] == "CLOSED"
+    assert TEST_SECRET not in caplog.text and "test-private-sdk-error" not in caplog.text
+
+
+@pytest.mark.parametrize("revoke", ["link", "contact", "session"])
+def test_revoked_viewers_are_removed_from_media(client, database, sign_in, live, revoke):
+    _, owner, viewer, contact = pair(client, sign_in)
+    id = client.post("/incidents", headers=owner, json={}).json()["id"]
+    response = client.post(f"/incidents/{id}/live/join", headers=viewer)
+    identity = decode(response)["sub"]
+    if revoke == "link": client.delete(f"/notification-links/{contact['_id']}", headers=owner)
+    elif revoke == "contact": client.delete(f"/contacts/{contact['_id']}", headers=owner)
+    else: client.delete("/users/session", headers=viewer)
+    client.app.state.live_safety.reconcile(database)
+    assert live.removed[-1].identity == identity
+    assert database["livekit_participants"].documents[0]["revoked"] is True
+
+
+def test_disabled_mode_and_readiness(client, sign_in):
+    _, owner, viewer, _ = pair(client, sign_in)
+    id = client.post("/incidents", headers=owner, json={}).json()["id"]
+    assert client.get("/health/live").json() == {"status": "disabled", "deliveryVerified": False}
+    assert client.post(f"/incidents/{id}/live/join", headers=viewer).status_code == 503
+    assert client.patch(f"/incidents/{id}/end", headers=owner).status_code == 200
+
+
+def test_self_hosted_and_partial_configuration_are_rejected():
+    for url, key, secret in (("wss://self-hosted.example", "key", TEST_SECRET),
+                              ("wss://[malformed", "key", TEST_SECRET),
+                              ("wss://test.livekit.cloud", "", TEST_SECRET)):
+        service = LiveSafetyService(Settings("mongodb://localhost", "test", "test.apps.googleusercontent.com",
+            livekit_url=url, livekit_api_key=key, livekit_api_secret=secret))
+        assert service.status == "invalid_configuration"
+
+
+def test_room_or_role_override_is_rejected(client, sign_in, live):
+    _, owner, viewer, _ = pair(client, sign_in)
+    id = client.post("/incidents", headers=owner, json={}).json()["id"]
+    assert client.post(f"/incidents/{id}/live/join", headers=viewer,
+                       json={"room": "arbitrary", "role": "publisher"}).status_code == 422
+
+
+def test_end_during_room_creation_never_returns_a_join_token(client, database, sign_in, live, monkeypatch):
+    _, owner, viewer, _ = pair(client, sign_in)
+    id = client.post("/incidents", headers=owner, json={}).json()["id"]
+    async def concurrent_end(request):
+        database["incidents"].documents[0]["status"] = "ENDED"
+    monkeypatch.setattr(live, "create_room", concurrent_end)
+    response = client.post(f"/incidents/{id}/live/join", headers=viewer)
+    assert response.status_code == 409 and "token" not in response.json()
+    assert live.deleted
+
+
+def test_live_routes_have_authenticated_openapi_contract(client):
+    paths = client.get("/openapi.json").json()["paths"]
+    for path, method in (("/live-safety/incidents", "get"), ("/incidents/{id}/live", "get"),
+                         ("/incidents/{id}/live/join", "post")):
+        assert paths[path][method]["security"] == [{"HTTPBearer": []}]

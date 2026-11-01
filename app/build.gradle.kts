@@ -73,6 +73,7 @@ dependencies {
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.messaging)
     implementation(libs.androidx.work.runtime)
+    implementation(libs.livekit.android)
 
     implementation(libs.play.services.location)
     implementation(libs.play.services.maps)
