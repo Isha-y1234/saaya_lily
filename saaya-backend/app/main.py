@@ -10,6 +10,7 @@ from pymongo import MongoClient
 from pymongo.errors import PyMongoError
 
 from app.config import load_settings
+from app.routes.incident_chat import router as chat_router
 from app.routes.contacts import router
 from app.routes.users import router as users_router
 from app.routes.incidents import router as incidents_router
@@ -58,6 +59,7 @@ async def lifespan(app: FastAPI):
         app.state.database["notification_codes"].create_index("code", unique=True)
         app.state.database["notification_links"].create_index([("ownerId", 1), ("contactId", 1)], unique=True)
         app.state.database["incident_notification_recipients"].create_index([("incidentId", 1), ("recipientId", 1)], unique=True)
+        app.state.database["incident_messages"].create_index([("incidentId", 1), ("_id", 1)])
         app.state.database["livekit_sessions"].create_index("incidentId", unique=True)
         app.state.database["livekit_participants"].create_index([("incidentId", 1), ("identity", 1)], unique=True)
         async def reconcile_live_sessions():
@@ -90,6 +92,7 @@ app.add_middleware(
     allow_methods=["GET", "POST", "DELETE", "PATCH"],
     allow_headers=["Content-Type", "Authorization"],
 )
+app.include_router(chat_router)
 app.include_router(router)
 app.include_router(users_router)
 app.include_router(incidents_router)

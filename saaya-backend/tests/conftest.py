@@ -37,6 +37,9 @@ def matches(document, query):
 
 
 class Cursor(list):
+    def limit(self, count):
+        return Cursor(self[:count])
+
     def sort(self, fields):
         for field, direction in reversed(fields):
             super().sort(key=lambda document: document[field], reverse=direction < 0)

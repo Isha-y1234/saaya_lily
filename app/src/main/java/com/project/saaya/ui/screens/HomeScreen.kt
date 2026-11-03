@@ -83,6 +83,7 @@ fun HomeScreen(
     onTrustedCircleClick: () -> Unit,
     onSaveSosContact: (String) -> Unit,
     onLiveSafetyClick: (String) -> Unit = {},
+    onIncidentChatClick: (String) -> Unit = {},
     onResetOnboarding: () -> Unit
 ) {
 
@@ -234,6 +235,11 @@ fun HomeScreen(
                     modifier = Modifier.fillMaxWidth()) { Text("Share live safety") }
             }
 
+            incidentState.incidents.firstOrNull()?.let { recent ->
+                TextButton(onClick = { onIncidentChatClick(recent.id) }, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (recent.status == "ACTIVE") "Open incident chat" else "View latest incident chat")
+                }
+            }
             Spacer(
                 Modifier.height(28.dp)
             )
