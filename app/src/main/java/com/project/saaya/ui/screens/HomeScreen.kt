@@ -84,6 +84,7 @@ fun HomeScreen(
     onSaveSosContact: (String) -> Unit,
     onLiveSafetyClick: (String) -> Unit = {},
     onIncidentChatClick: (String) -> Unit = {},
+    onEvidenceClick: (String) -> Unit = {},
     onResetOnboarding: () -> Unit
 ) {
 
@@ -231,11 +232,16 @@ fun HomeScreen(
                     enabled = !incidentState.isLoading,
                     modifier = Modifier.fillMaxWidth()
                 ) { Text("End SOS") }
+                TextButton(onClick = { incidentState.activeIncident?.let { onEvidenceClick(it.id) } },
+                    modifier = Modifier.fillMaxWidth()) { Text("Capture emergency evidence") }
                 TextButton(onClick = { incidentState.activeIncident?.let { onLiveSafetyClick(it.id) } },
                     modifier = Modifier.fillMaxWidth()) { Text("Share live safety") }
             }
 
             incidentState.incidents.firstOrNull()?.let { recent ->
+                if (recent.status != "ACTIVE") TextButton(onClick = { onEvidenceClick(recent.id) }, modifier = Modifier.fillMaxWidth()) {
+                    Text("View latest incident evidence")
+                }
                 TextButton(onClick = { onIncidentChatClick(recent.id) }, modifier = Modifier.fillMaxWidth()) {
                     Text(if (recent.status == "ACTIVE") "Open incident chat" else "View latest incident chat")
                 }

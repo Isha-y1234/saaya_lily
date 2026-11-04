@@ -27,7 +27,7 @@ import kotlinx.coroutines.CancellationException
 /** Read-only recipient view; the server checks the incident's notification grant and current contact link. */
 @Composable
 fun IncidentAlertScreen(incidentId: String, api: NotificationApiService, onBack: () -> Unit,
-                        onWatchLive: () -> Unit = {}, onChat: () -> Unit = {}) {
+                        onWatchLive: () -> Unit = {}, onChat: () -> Unit = {}, onEvidence: () -> Unit = {}) {
     var incident by remember(incidentId) { mutableStateOf<Incident?>(null) }
     var loading by remember(incidentId) { mutableStateOf(true) }
     var error by remember(incidentId) { mutableStateOf<String?>(null) }
@@ -71,6 +71,7 @@ fun IncidentAlertScreen(incidentId: String, api: NotificationApiService, onBack:
             if (it.latitude != null && it.longitude != null) Text("Location: ${it.latitude}, ${it.longitude}")
             Text("Shared SOS incident")
             TextButton(onClick = onChat) { Text("Open incident chat") }
+            TextButton(onClick = onEvidence) { Text("Emergency evidence") }
             if (it.status == "ACTIVE") TextButton(onClick = onWatchLive) { Text("Watch live safety") }
         }
     }

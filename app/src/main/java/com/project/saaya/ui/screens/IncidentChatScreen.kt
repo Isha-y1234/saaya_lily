@@ -16,7 +16,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
-fun IncidentChatScreen(id: String, userId: String, repository: IncidentChatRepository, onBack: () -> Unit) {
+fun IncidentChatScreen(id: String, userId: String, repository: IncidentChatRepository, onBack: () -> Unit,
+                       onEvidence: () -> Unit = {}) {
     var messages by remember(id, userId) { mutableStateOf(emptyList<IncidentMessage>()) }
     var draft by remember(id, userId) { mutableStateOf("") }
     var connected by remember(id, userId) { mutableStateOf(false) }
@@ -56,6 +57,7 @@ fun IncidentChatScreen(id: String, userId: String, repository: IncidentChatRepos
     Column(Modifier.fillMaxSize().imePadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         TextButton(onClick = onBack) { Text("Back") }
         Text("Incident chat", style = MaterialTheme.typography.headlineSmall)
+        TextButton(onClick = onEvidence) { Text("Emergency evidence") }
         Text(status)
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (!connected && !denied) LinearProgressIndicator(Modifier.fillMaxWidth())

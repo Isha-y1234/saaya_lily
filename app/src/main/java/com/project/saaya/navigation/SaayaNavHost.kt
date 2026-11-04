@@ -179,6 +179,7 @@ fun SaayaNavHost(
                     onProfileClick = { navController.navigate(Routes.Profile) { launchSingleTop = true } },
                     onChatClick = { navController.navigate(Routes.Chat) },
                     onIncidentChatClick = { navController.navigate("incident_chat/$it") },
+                    onEvidenceClick = { navController.navigate("evidence/$it") },
                     onLiveSafetyClick = { navController.navigate("live_safety/$it") { launchSingleTop = true } },
                     onTrustedCircleClick = { navController.navigate(Routes.TrustedCircle) },
                     onSaveSosContact = { phoneNumber ->
@@ -268,6 +269,7 @@ fun SaayaNavHost(
             composable(Routes.IncidentAlert, arguments = listOf(navArgument("incidentId") { type = NavType.StringType })) { entry ->
                 IncidentAlertScreen(entry.arguments?.getString("incidentId").orEmpty(), notificationApi,
                     onBack = { navController.popBackStack() },
+                    onEvidence = { navController.navigate("evidence/${entry.arguments?.getString("incidentId")}") },
                     onChat = { navController.navigate("incident_chat/${entry.arguments?.getString("incidentId")}") },
                     onWatchLive = { navController.navigate("live_safety/${entry.arguments?.getString("incidentId")}") })
             }
@@ -276,7 +278,15 @@ fun SaayaNavHost(
                 val chatRepository = remember(user.id, id, authViewModel.retrofit) {
                     com.project.saaya.data.repository.IncidentChatRepository(authViewModel.retrofit)
                 }
-                IncidentChatScreen(id, user.id, chatRepository, onBack = { navController.popBackStack() })
+                IncidentChatScreen(id, user.id, chatRepository, onBack = { navController.popBackStack() },
+                    onEvidence = { navController.navigate("evidence/$id") })
+            }
+            composable("evidence/{incidentId}", arguments = listOf(navArgument("incidentId") { type = NavType.StringType })) { entry ->
+                val id = entry.arguments?.getString("incidentId").orEmpty()
+                val evidenceApi = remember(authViewModel.retrofit) {
+                    authViewModel.retrofit.create(com.project.saaya.data.remote.EvidenceApiService::class.java)
+                }
+                EvidenceScreen(id, user.id, evidenceApi, onBack = { navController.popBackStack() })
             }
             composable(Routes.LiveSafety, arguments = listOf(navArgument("incidentId") { type = NavType.StringType })) { entry ->
                 val id = entry.arguments?.getString("incidentId").orEmpty()
@@ -285,6 +295,7 @@ fun SaayaNavHost(
                 }
                 LiveSafetyScreen(id, liveRepository, onBack = { navController.popBackStack() },
                     onChat = { navController.navigate("incident_chat/$id") },
+                    onEvidence = { navController.navigate("evidence/$id") },
                     onEndIncident = { incidentViewModel.endIncident(id) })
             }
             composable(Routes.LiveSafetyList) {

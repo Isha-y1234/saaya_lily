@@ -38,7 +38,7 @@ import io.livekit.android.room.track.VideoTrack
 
 @Composable
 fun LiveSafetyScreen(incidentId: String, repository: LiveSafetyRepository, onBack: () -> Unit,
-                     onEndIncident: () -> Unit, onChat: () -> Unit = {}) {
+                     onEndIncident: () -> Unit, onChat: () -> Unit = {}, onEvidence: () -> Unit = {}) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val factory = remember(repository) {
@@ -80,6 +80,7 @@ fun LiveSafetyScreen(incidentId: String, repository: LiveSafetyRepository, onBac
         TextButton(onClick = { model.leave(); onBack() }) { Text("Back") }
         Text("Live safety session")
         TextButton(onClick = onChat) { Text("Open incident chat") }
+        TextButton(onClick = { wantsJoin = false; model.leave(); onEvidence() }) { Text("Emergency evidence") }
         Text("Incident: $incidentId")
         Text(if (state.role == "publisher") "Your camera and microphone are shared with linked Trusted Circle viewers."
              else "Read-only live view. Your camera and microphone are not shared.")

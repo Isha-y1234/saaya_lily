@@ -11,6 +11,8 @@ from pymongo.errors import PyMongoError
 
 from app.config import load_settings
 from app.routes.incident_chat import router as chat_router
+from app.routes.evidence import router as evidence_router
+from app.evidence import EvidenceStorage
 from app.routes.contacts import router
 from app.routes.users import router as users_router
 from app.routes.incidents import router as incidents_router
@@ -43,6 +45,9 @@ async def lifespan(app: FastAPI):
     try:
         app.state.database = client[settings.mongodb_database]
         app.state.settings = settings
+        app.state.evidence_storage = EvidenceStorage()
+        app.state.database["evidence"].create_index([("incidentId", 1), ("requestId", 1)], unique=True)
+        app.state.database["evidence"].create_index([("incidentId", 1), ("state", 1), ("_id", -1)])
         app.state.sos_notifier = SosNotifier(initialize_fcm(settings))
         app.state.fcm_readiness = fcm_readiness(settings, app.state.sos_notifier.firebase_app)
         app.state.live_safety = LiveSafetyService(settings)
@@ -93,6 +98,7 @@ app.add_middleware(
     allow_headers=["Content-Type", "Authorization"],
 )
 app.include_router(chat_router)
+app.include_router(evidence_router)
 app.include_router(router)
 app.include_router(users_router)
 app.include_router(incidents_router)
