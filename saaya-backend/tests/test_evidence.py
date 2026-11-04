@@ -83,6 +83,8 @@ def test_complete_idempotence_persistence_and_ended_retrieval(client, database, 
     assert not client.get(base, headers=owner).json()["canUpload"]
     assert client.post(base + f"/{grant['evidenceId']}/download", headers=viewer).status_code == 200
     assert s3.calls[-1][1]["Params"]["VersionId"] == "version-1"
+    for method, arguments in s3.calls:
+        assert (arguments["Params"] if method in ("put_object", "get_object") else arguments)["Bucket"] == "saaya-evidence"
     assert client.post(base + "/uploads", headers=owner, json=payload()).status_code == 409
     assert len(database["evidence"].documents) == 1
 
@@ -177,20 +179,47 @@ def test_mp4_signature_and_session_expiry(client, database, sign_in, s3):
 
 def test_real_sdk_presigns_exact_size_type_metadata_and_expiry(monkeypatch):
     from urllib.parse import urlparse, parse_qs
-    for key, value in {"B2_BUCKET": "test-private-bucket", "B2_ENDPOINT_URL": "https://s3.us-west-004.backblazeb2.com",
+    for key, value in {"B2_BUCKET": "saaya-evidence", "B2_ENDPOINT_URL": "https://s3.us-west-004.backblazeb2.com",
                        "B2_REGION": "us-west-004", "B2_APPLICATION_KEY_ID": "fixture-key", "B2_APPLICATION_KEY": "fixture-secret"}.items():
         monkeypatch.setenv(key, value)
     storage = EvidenceStorage()
     doc = {"_id": "id", "objectKey": "evidence/owner/incident/id", "mediaType": "image/jpeg", "fileSize": 32, "versionId": "v1"}
-    params = parse_qs(urlparse(storage.put_url(doc)).query)
+    put = urlparse(storage.put_url(doc))
+    assert put.path == "/saaya-evidence/evidence/owner/incident/id"
+    params = parse_qs(put.query)
     assert params["X-Amz-Expires"] == ["120"]
     assert params["X-Amz-Algorithm"] == ["AWS4-HMAC-SHA256"]
     assert set(params["X-Amz-SignedHeaders"][0].split(";")) == {"host", "content-length", "content-type", "x-amz-meta-evidence-id"}
-    assert parse_qs(urlparse(storage.get_url(doc)).query)["versionId"] == ["v1"]
+    get = urlparse(storage.get_url(doc))
+    assert get.path == "/saaya-evidence/evidence/owner/incident/id"
+    assert parse_qs(get.query)["versionId"] == ["v1"]
     monkeypatch.setenv("B2_ENDPOINT_URL", "http://arbitrary-host")
     with pytest.raises(HTTPException) as error:
         EvidenceStorage().client()
     assert error.value.status_code == 503
+
+
+@pytest.mark.parametrize("configured", [None, "", "   ", "saaya-evidence", " saaya-evidence "])
+def test_bucket_environment_defaults_to_saaya_evidence(monkeypatch, configured):
+    if configured is None:
+        monkeypatch.delenv("B2_BUCKET", raising=False)
+    else:
+        monkeypatch.setenv("B2_BUCKET", configured)
+    assert EvidenceStorage().bucket == "saaya-evidence"
+
+
+def test_other_bucket_configuration_cannot_sign_or_access_objects(monkeypatch):
+    monkeypatch.setenv("B2_BUCKET", "wrong-bucket")
+    monkeypatch.setenv("B2_ENDPOINT_URL", "https://s3.us-west-004.backblazeb2.com")
+    monkeypatch.setenv("B2_REGION", "us-west-004")
+    monkeypatch.setenv("B2_APPLICATION_KEY_ID", "fixture-key")
+    monkeypatch.setenv("B2_APPLICATION_KEY", "fixture-secret")
+    monkeypatch.setattr("app.evidence.boto3.client", lambda *args, **kwargs: pytest.fail("Wrong bucket must fail before SDK access"))
+    storage = EvidenceStorage()
+    for operation in (storage.put_url, storage.verify, storage.get_url):
+        with pytest.raises(HTTPException) as error:
+            operation({})
+        assert error.value.status_code == 503
 
 
 def test_ending_during_storage_verification_rejects_completion(client, database, sign_in, s3, monkeypatch):

@@ -9,9 +9,12 @@ from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import HTTPException
 
 
+EVIDENCE_BUCKET = "saaya-evidence"
+
+
 class EvidenceStorage:
     def __init__(self):
-        self.bucket = os.getenv("B2_BUCKET", "").strip()
+        self.bucket = os.getenv("B2_BUCKET", EVIDENCE_BUCKET).strip() or EVIDENCE_BUCKET
         self.endpoint = os.getenv("B2_ENDPOINT_URL", "").strip()
         self.region = os.getenv("B2_REGION", "").strip()
         self.key_id = os.getenv("B2_APPLICATION_KEY_ID", "").strip()
@@ -28,7 +31,7 @@ class EvidenceStorage:
             raise RuntimeError(f"Invalid {name}") from None
 
     def client(self):
-        if (not all((self.bucket, self.region, self.key_id, self.secret)) or
+        if (self.bucket != EVIDENCE_BUCKET or not all((self.region, self.key_id, self.secret)) or
                 not re.fullmatch(r"https://s3\.[a-z0-9-]+\.backblazeb2\.com", self.endpoint) or
                 self.endpoint != f"https://s3.{self.region}.backblazeb2.com"):
             raise HTTPException(503, "Evidence storage is not configured")

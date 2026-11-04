@@ -35,7 +35,7 @@ Pending attempts may renew URLs with the same UUID and exact media/size/timestam
 | --- | --- |
 | `B2_ENDPOINT_URL` | Bucket's regional S3 API endpoint, e.g. `https://s3.us-west-004.backblazeb2.com`. No bucket name/path/trailing slash. Must be HTTPS and match `B2_REGION`. Other hosts fail closed. |
 | `B2_REGION` | Exact region from that endpoint, e.g. `us-west-004`; do not use an AWS region. |
-| `B2_BUCKET` | Exact globally unique **private** B2 bucket name you create. |
+| `B2_BUCKET` | Must be `saaya-evidence`, the **private** evidence bucket. Defaults to `saaya-evidence` when unset, empty or whitespace-only. An explicitly different name fails closed with 503 on storage operations. |
 | `B2_APPLICATION_KEY_ID` | Standard B2 application key's `keyID` (boto3 AWS access key ID). |
 | `B2_APPLICATION_KEY` | That key's secret `applicationKey` (boto3 AWS secret access key). |
 | `EVIDENCE_PHOTO_MAX_BYTES` | Optional JPEG maximum, default `10485760` (10 MiB); clamped to 1024–20971520. |
@@ -48,7 +48,7 @@ Malformed numeric values fail startup; missing/invalid B2 configuration makes st
 
 No bucket, account, application key or paid service has been provisioned by this code change.
 
-1. In Backblaze B2 **Buckets → Create a Bucket**, use a globally unique name such as `saaya-evidence-<your-unique-suffix>`. Set **Files in Bucket: Private** (`allPrivate`), never Public. Put that exact name in `B2_BUCKET`. Record the bucket's displayed S3 Endpoint and region for the variables above; the example US region is not a requirement to move your data there.
+1. In Backblaze B2 **Buckets**, use the bucket named exactly `saaya-evidence`; if it does not yet exist in your account, create it with that name. Set **Files in Bucket: Private** (`allPrivate`), never Public. Set `B2_BUCKET=saaya-evidence` in Render. Do not add a name suffix or silently select another bucket. If that globally unique name belongs to another account, resolve access to the intended bucket before deployment. Record the bucket's displayed S3 Endpoint and region for the variables above; the example US region is not a requirement to move your data there.
 2. Set the bucket's default server-side encryption to **SSE-B2** (Backblaze-managed keys). Keep all file versions. Do not add lifecycle hide/delete rules, public/CDN distribution, public ACLs or an anonymous bucket policy. No Object Lock or paid add-on is required. B2 retains object versions by default; version-specific GETs must remain available.
 3. In **App Keys → Add a New Application Key**, name it `saaya-render-evidence`, restrict **Allow access to bucket(s)** to this bucket, **Type of Access: Read and Write**, and **File name prefix: `evidence/`**. Leave **Allow list all bucket names** off; this app never lists buckets. Use a standard key, not the master key. For a key provisioned with explicit capabilities, only `readFiles` and `writeFiles` are needed by this code; it never lists or deletes objects/buckets. Console Read and Write may grant additional capabilities, so use explicit capabilities if your provisioning workflow supports them.
 4. Transfer `keyID` and the once-shown `applicationKey` directly into Render's private environment editor. Do not paste either into chat, Android, `local.properties`, GitHub, a ticket, command history or this document. Keep key rotation in your password manager. Rotate by updating both Render values and redeploying, then revoke the old key after outstanding short-lived URLs expire.
@@ -60,7 +60,7 @@ Backblaze's official [boto3 guide](https://www.backblaze.com/docs/cloud-storage-
 ## Render deployment
 
 1. Review the revision and deploy it through the existing service workflow. No push, merge or Render deployment was performed here. Preserve `MONGODB_URI`, `MONGODB_DATABASE`, `GOOGLE_WEB_CLIENT_ID`, Firebase service-account secret file and all `LIVEKIT_*` values.
-2. In the existing Render backend service's Environment settings, privately set the five required `B2_*` variables. Optionally set the three `EVIDENCE_*` controls. The checked-in `.env.example` has blank B2 credentials only; do not commit your populated `.env`.
+2. In the existing Render backend service's Environment settings, privately set the five `B2_*` variables, with `B2_BUCKET=saaya-evidence`. Optionally set the three `EVIDENCE_*` controls. The checked-in `.env.example` has the exact bucket name and blank credentials; do not commit your populated `.env`. Code defaults cover an omitted/blank bucket value, but an outdated explicit bucket name must be corrected in Render.
 3. Keep service Root Directory `saaya-backend`, Build Command `pip install -r requirements.txt`, Start Command `uvicorn app.main:app --host 0.0.0.0 --port $PORT`, and Health Check Path `/health`. boto3 is now a backend dependency. Existing Mongo credentials need collection read/write and index-creation permission for `evidence`. No schema backfill or separate database is required. Retain the existing one-worker chat deployment convention.
 4. Deploy/restart after updating environment values. Confirm `/health`, `/health/fcm`, `/health/live` and the four evidence routes in `/openapi.json`. These checks do not prove B2 credentials/bucket ACLs work; run the authenticated photo/upload/complete/download test below. Render needs outbound HTTPS access to the bucket's B2 endpoint. Android PUTs go directly to B2, not through Render's request body limits.
 5. Install the rebuilt APK on both phones. Existing base URL/session configuration remains unchanged. Do not add a storage hostname, secret, access key or bucket credential to BuildConfig.
@@ -91,7 +91,7 @@ Use two physical phones, A and B, with the debug APK and different Google accoun
 
 Run backend from `saaya-backend`: `.venv\Scripts\python.exe -B -m pytest -q`. Run Android from repository root: `.\gradlew.bat testDebugUnitTest compileDebugKotlin assembleDebug`.
 
-Final local results on 2026-11-04:
+Original milestone results (`33b9cb1`) on 2026-11-04:
 
 | Check | Result |
 | --- | --- |
@@ -103,6 +103,8 @@ Final local results on 2026-11-04:
 | `git diff --check` | Passed. |
 
 Android XML results are in `app/build/test-results/testDebugUnitTest/`; the HTML report is `app/build/reports/tests/testDebugUnitTest/index.html`. Tracked generated Python bytecode was restored after verification, leaving only intended feature files changed.
+
+Bucket-name follow-up: standardized environment handling, defaults, example configuration, signed PUT/GET paths and all HEAD/ranged GET requests on `saaya-evidence`. The existing ignored local `.env` was updated only for `B2_BUCKET` and remains excluded from Git. Regression tests cover omitted/blank/whitespace settings, the exact configured name, and rejection of another bucket before any SDK access. The full backend suite passes **127 tests** (including 27 evidence cases), with the same 9 dependency deprecation warnings. Set `B2_BUCKET=saaya-evidence` in Render; this local change does not modify Render environment settings or provision a B2 bucket.
 
 Backend tests cover session/ownership/current circle, revoked/stranger/cross-incident access, MIME/size/input validation, HEAD metadata/signature/version validation, pending/final persistence, idempotent retries, missing uploads/storage errors, abandoned attempts, ended rejection/read access, timestamp normalization/pagination, end-during-verification, exact SigV4 signed headers/expiry and required indexes. SDK presigning is real; B2 object calls are mocked, never production credentials. Existing auth, SOS, contacts, FCM, LiveKit and Chat regression tests run in the same suite. Android JVM tests cover repository retry/deletion/confirmation rules, HTTP failures including expired PUT, exact MIME/length/progress/metadata without session credentials on B2, current sessions for list/download, no downloads on list, signed-URL redaction, photo/video permissions and local-cap policy.
 
