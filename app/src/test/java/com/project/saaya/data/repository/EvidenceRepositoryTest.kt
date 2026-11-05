@@ -19,7 +19,22 @@ class EvidenceRepositoryTest {
     private val timestamp = "2026-11-04T00:00:00.000Z"
     private fun file() = temp.newFile("${UUID.randomUUID()}.jpg").apply { writeText("test-photo") }
     private fun failure(code: Int) = HttpException(Response.error<Any>(code, "{}".toResponseBody("application/json".toMediaType())))
+    @Test fun captureStartMarkerSurvivesFailedUploadAndIsRemovedOnlyAfterConfirmation() = runBlocking {
+        val api = Api(); val file = file()
+        val timestampFile = File(file.parentFile, "${file.nameWithoutExtension}.capture-time").apply { writeText("1234") }
+        val repository = EvidenceRepository(api) { _, _, _, _, _ -> throw IOException("fixture upload failed") }
+        try { repository.upload("incident",file,timestamp) {};fail() } catch (_: IOException) {}
+        assertTrue(file.exists());assertEquals("1234",timestampFile.readText())
+        EvidenceRepository(api) { _, _, _, _, _ -> }.upload("incident",file,timestamp) {}
+        assertFalse(timestampFile.exists())
+    }
     private inner class Api : EvidenceApiService {
+        override suspend fun analysisConfig(id: String): AnalysisConfig = error("unused")
+        override suspend fun analysisUpload(id: String, body: AnalysisAssetUpload): AnalysisGrant = error("unused")
+        override suspend fun analysisComplete(id: String, asset: String): AnalysisGrant = error("unused")
+        override suspend fun analysisCreate(id: String, body: AnalysisCreate): AnalysisJob = error("unused")
+        override suspend fun analysisJobs(id: String): AnalysisJobs = error("unused")
+        override suspend fun analysisAdvance(id: String, job: String): AnalysisJob = error("unused")
         var body: EvidenceUpload? = null
         var authorizations = 0
         var confirmations = 0

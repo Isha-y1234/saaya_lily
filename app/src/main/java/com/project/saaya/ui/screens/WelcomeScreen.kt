@@ -44,7 +44,8 @@ fun WelcomeScreen(
     onGetStarted: () -> Unit,
     isLoading: Boolean = false,
     error: String? = null,
-    onRetrySession: (() -> Unit)? = null
+    onRetrySession: (() -> Unit)? = null,
+    onResources: () -> Unit = {}
 ) {
     Scaffold(
         containerColor = SaayaWhite,
@@ -88,6 +89,7 @@ fun WelcomeScreen(
                 .padding(horizontal = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            TextButton(onClick = onResources) { Text("Legal & Emergency Resources · 112") }
             Spacer(Modifier.height(52.dp))
 
             Icon(

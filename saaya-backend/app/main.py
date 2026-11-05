@@ -13,6 +13,9 @@ from app.config import load_settings
 from app.routes.incident_chat import router as chat_router
 from app.routes.evidence import router as evidence_router
 from app.evidence import EvidenceStorage
+from app.routes.analysis import router as analysis_router
+from app.analysis import indexes as analysis_indexes
+from app.routes.reports import router as reports_router
 from app.routes.contacts import router
 from app.routes.users import router as users_router
 from app.routes.incidents import router as incidents_router
@@ -46,6 +49,8 @@ async def lifespan(app: FastAPI):
         app.state.database = client[settings.mongodb_database]
         app.state.settings = settings
         app.state.evidence_storage = EvidenceStorage()
+        analysis_indexes(app.state.database)
+        app.state.database["incident_reports"].create_index([("incidentId", 1), ("createdAt", -1)])
         app.state.database["evidence"].create_index([("incidentId", 1), ("requestId", 1)], unique=True)
         app.state.database["evidence"].create_index([("incidentId", 1), ("state", 1), ("_id", -1)])
         app.state.sos_notifier = SosNotifier(initialize_fcm(settings))
@@ -99,6 +104,8 @@ app.add_middleware(
 )
 app.include_router(chat_router)
 app.include_router(evidence_router)
+app.include_router(analysis_router)
+app.include_router(reports_router)
 app.include_router(router)
 app.include_router(users_router)
 app.include_router(incidents_router)

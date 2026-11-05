@@ -40,13 +40,24 @@ class EvidenceTransfer(private val client: OkHttpClient = OkHttpClient.Builder()
         }
     }
 
-    fun download(url: String, target: File) {
+    fun download(url: String, target: File, maxBytes: Long = Long.MAX_VALUE) {
         require(url.startsWith("https://"))
         try {
             client.newCall(Request.Builder().url(url).build()).execute().use { response ->
                 if (!response.isSuccessful) throw IOException("Download unavailable. Retry.")
                 val body = response.body ?: throw IOException("Empty download")
-                body.byteStream().use { input -> target.outputStream().use { output -> input.copyTo(output) } }
+                check(body.contentLength() <= maxBytes) { "Evidence size limit exceeded" }
+                body.byteStream().use { input -> target.outputStream().use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    var total = 0L
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        check(total <= maxBytes) { "Evidence size limit exceeded" }
+                        output.write(buffer, 0, count)
+                    }
+                } }
             }
         } catch (error: Exception) { target.delete(); throw error }
     }
@@ -64,6 +75,7 @@ class EvidenceRepository(private val api: EvidenceApiService,
                 val saved = api.complete(incidentId, evidenceId)
                 check(saved.id == evidenceId && saved.incidentId == incidentId && saved.uploadedAt?.isNotBlank() == true)
                 file.delete(); marker.delete()
+                if (!file.exists()) File(file.parentFile, "${file.nameWithoutExtension}.capture-time").delete()
                 return saved
             }
             // Resolve lost completion responses before attempting another PUT.

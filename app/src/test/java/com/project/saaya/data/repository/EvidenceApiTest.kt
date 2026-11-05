@@ -80,5 +80,33 @@ class EvidenceApiTest {
         val secret = "signed-url-test-fixture"
         assertFalse(EvidenceDownload(secret).toString().contains(secret))
         assertFalse(EvidenceAuthorization("id", false, secret, emptyMap(), null).toString().contains(secret))
+        assertFalse(AnalysisGrant("id", false, secret, mapOf("secret" to secret)).toString().contains(secret))
+    }
+    @Test fun analysisRequiresExplicitConsentBodyAndUsesAuthenticatedIncidentEndpoint() = runBlocking {
+        val requests = mutableListOf<Request>()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request(); requests += request
+            val buffer = Buffer(); requireNotNull(request.body).writeTo(buffer)
+            val body = com.google.gson.JsonParser.parseString(buffer.readUtf8()).asJsonObject
+            assertTrue(body["consent"].asBoolean)
+            assertFalse(body.has("ownerId")); assertFalse(body.has("token"))
+            assertEquals("incident-notes", body["notes"].asString)
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("fixture")
+                .body("""{"id":"job","state":"QUEUED","report":null}""".toResponseBody("application/json".toMediaType())).build()
+        }.build()
+        val api = Retrofit.Builder().baseUrl("https://narikavach-backend.onrender.com/").client(client)
+            .addConverterFactory(GsonConverterFactory.create()).build().create(EvidenceApiService::class.java)
+        assertEquals("job", api.analysisCreate("incident", AnalysisCreate("request", listOf("asset"), "incident-notes")).id)
+        assertEquals("/incidents/incident/analysis/jobs", requests.single().url.encodedPath)
+    }
+    @Test fun oversizedAnalysisDownloadIsRejectedAndPartialFileRemoved() {
+        val target = temp.newFile("bounded-original.mp4")
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("fixture")
+                .body("oversized".toResponseBody()).build()
+        }.build()
+        try { EvidenceTransfer(client).download("https://b2.example/private", target, 3); fail() }
+        catch (_: IllegalStateException) { }
+        assertFalse(target.exists())
     }
 }

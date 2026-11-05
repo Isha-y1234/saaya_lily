@@ -42,7 +42,7 @@ import java.text.SimpleDateFormat
 import java.util.*
 
 @Composable
-fun EvidenceScreen(id: String, userId: String, api: EvidenceApiService, onBack: () -> Unit) {
+fun EvidenceScreen(id: String, userId: String, api: EvidenceApiService, onBack: () -> Unit, onReports: () -> Unit = {}) {
     val context = LocalContext.current
     val activity = LocalActivity.current
     val owner = LocalLifecycleOwner.current
@@ -148,7 +148,10 @@ fun EvidenceScreen(id: String, userId: String, api: EvidenceApiService, onBack: 
             provider?.unbindAll(); cameraReady = false
         }
     }
-    fun captureFile(extension: String) = File(folder, "${UUID.randomUUID()}.$extension")
+    fun captureFile(extension: String) = File(folder, "${UUID.randomUUID()}.$extension").also {
+        // Keep recording-start time separate from file modification time (which reflects recording end).
+        runCatching { File(folder, "${it.nameWithoutExtension}.capture-time").writeText(System.currentTimeMillis().toString()) }
+    }
     fun captured(file: File, extension: String) {
         val final = File(folder, "${file.nameWithoutExtension}.$extension")
         if (file.renameTo(final)) status = "Captured locally. Choose Upload to save privately."
@@ -162,7 +165,8 @@ fun EvidenceScreen(id: String, userId: String, api: EvidenceApiService, onBack: 
             try {
                 val timestamp = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
                     timeZone = TimeZone.getTimeZone("UTC")
-                }.format(Date(file.lastModified()))
+                }.format(Date(File(folder, "${file.nameWithoutExtension}.capture-time").takeIf { it.exists() }
+                    ?.readText()?.toLongOrNull() ?: file.lastModified()))
                 repository.upload(id, file, timestamp) { progress = it }
                 status = "Uploaded. Backend confirmed evidence is saved."
                 try { refresh() }
@@ -186,6 +190,7 @@ fun EvidenceScreen(id: String, userId: String, api: EvidenceApiService, onBack: 
            verticalArrangement = Arrangement.spacedBy(8.dp)) {
         TextButton(onClick = onBack, enabled = !capturing) { Text("Back") }
         Text("Emergency evidence", style = MaterialTheme.typography.headlineSmall)
+        TextButton(onClick = onReports) { Text("Incident Reports") }
         Text(status, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         if (uploadInProgress) { LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth()); Text("${(progress * 100).toInt()}% transferred · awaiting backend confirmation") }
         else if (busy) CircularProgressIndicator()
@@ -258,6 +263,8 @@ fun EvidenceScreen(id: String, userId: String, api: EvidenceApiService, onBack: 
                 }
             }) { Text("Download and open selected ${if (item.mediaType == "video/mp4") "video" else "photo"}") }
         }
+        AnalysisPanel(id, userId, api, page?.evidence.orEmpty())
+        if (page?.canUpload == true) AudioVerificationPanel(id, userId, api)
         if (page?.nextBefore != null) TextButton(enabled = !busy, onClick = {
             busy = true
             scope.launch { try {

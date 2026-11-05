@@ -85,6 +85,8 @@ fun HomeScreen(
     onLiveSafetyClick: (String) -> Unit = {},
     onIncidentChatClick: (String) -> Unit = {},
     onEvidenceClick: (String) -> Unit = {},
+    onReportsClick: (String) -> Unit = {},
+    onResourcesClick: () -> Unit = {},
     onResetOnboarding: () -> Unit
 ) {
 
@@ -239,6 +241,7 @@ fun HomeScreen(
             }
 
             incidentState.incidents.firstOrNull()?.let { recent ->
+                TextButton(onClick = { onReportsClick(recent.id) }) { Text("Incident Reports") }
                 if (recent.status != "ACTIVE") TextButton(onClick = { onEvidenceClick(recent.id) }, modifier = Modifier.fillMaxWidth()) {
                     Text("View latest incident evidence")
                 }
@@ -250,6 +253,7 @@ fun HomeScreen(
                 Modifier.height(28.dp)
             )
 
+            TextButton(onClick = onResourcesClick) { Text("Legal & Emergency Resources (available offline)") }
             IncidentFeed()
 
             Spacer(
