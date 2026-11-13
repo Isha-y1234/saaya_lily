@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
@@ -17,6 +17,20 @@ Phone = Annotated[
     ),
 ]
 Initials = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=10)]
+InvitationStatus = Literal["PENDING", "ACCEPTED", "REJECTED", "REVOKED"]
+
+
+class ContactInvitationCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    recipientSaayaId: Annotated[str, StringConstraints(
+        strip_whitespace=True, to_upper=True, pattern=r"^SAAYA-[0-9A-Fa-f]{24}$")]
+
+
+class ContactInvitationDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    invitationId: str = Field(min_length=32, max_length=32)
 
 
 class ContactCreate(BaseModel):
@@ -34,6 +48,11 @@ class ContactResponse(ContactCreate):
 
     id: str = Field(alias="_id")
     createdAt: datetime
+    invitedRecipientId: str | None = None
+    invitationStatus: InvitationStatus | None = None
+    invitedAt: datetime | None = None
+    invitationId: str | None = None
+    decidedAt: datetime | None = None
 
 
 class ContactsResponse(BaseModel):
@@ -49,4 +68,9 @@ def serialize_contact(document: dict) -> ContactResponse:
         phone=document["phone"],
         initials=document["initials"],
         createdAt=document["createdAt"],
+        invitedRecipientId=document.get("invitedRecipientId"),
+        invitationStatus=document.get("invitationStatus"),
+        invitedAt=document.get("invitedAt"),
+        invitationId=document.get("invitationId"),
+        decidedAt=document.get("decidedAt"),
     )

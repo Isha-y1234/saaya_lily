@@ -2,6 +2,7 @@ package com.project.saaya.data.remote
 
 import com.google.gson.JsonParser
 import com.project.saaya.data.model.TrustedContact
+import com.project.saaya.data.remote.InvitationStatus
 import com.project.saaya.data.model.AuthenticatedUser
 import com.project.saaya.data.model.AuthSession
 import com.project.saaya.data.auth.SessionManager
@@ -23,6 +24,18 @@ import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 
 class TrustedCircleApiTest {
+    @Test fun mapsOutgoingStatusWithoutChangingSavedContactFields() {
+        for (status in InvitationStatus.values()) {
+            val result = FastApiTrustedContactJsonMapper.decodeContacts(JsonParser.parseString(
+                """{"contacts":[{"_id":"saved-id","name":"Mum","relation":"Family","phone":"+91 123 456","initials":"M","invitationStatus":"${status.name}"}]}"""
+            )).single()
+            assertEquals(status, result.invitationStatus)
+            assertEquals("+91 123 456", result.phone)
+            assertEquals("saved-id", result.id)
+            val newContact = FastApiTrustedContactJsonMapper.encodeNewContact(result, "owner").asJsonObject
+            assertEquals(setOf("ownerId", "name", "relation", "phone", "initials"), newContact.keySet())
+        }
+    }
     @Test
     fun retrofitUsesOwnerQueryAndExactPostFieldsAndBackendIdForDelete() = runBlocking {
         val requests = mutableListOf<Request>()

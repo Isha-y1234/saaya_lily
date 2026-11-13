@@ -1,6 +1,11 @@
 package com.project.saaya.navigation
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.project.saaya.notifications.InvitationNotificationTarget
 import androidx.compose.runtime.key
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -61,7 +66,9 @@ fun SaayaNavHost(
     repository: UserPreferencesRepository,
     authViewModel: AuthViewModel,
     pendingSosAlert: SosNotificationPayload? = null,
-    onSosAlertHandled: () -> Unit = {}
+    onSosAlertHandled: () -> Unit = {},
+    pendingInvitation: InvitationNotificationTarget? = null,
+    onInvitationHandled: () -> Unit = {}
 ) {
     val authState by authViewModel.uiState.collectAsState()
     val activityContext = LocalContext.current
@@ -118,6 +125,37 @@ fun SaayaNavHost(
                 onSosAlertHandled()
             } else if (!alert.belongsTo(user.id)) {
                 onSosAlertHandled()
+            }
+        }
+        // One account-scoped model refreshes even when Home is the visible screen.
+        val circleFactory = remember(user.id, authViewModel.retrofit) {
+            TrustedCircleDependencies.viewModelFactory(user.id, authViewModel.retrofit)
+        }
+        val circleViewModel: TrustedCircleViewModel = viewModel(
+            key = "trusted-circle:${user.id}", factory = circleFactory)
+        DisposableEffect(circleViewModel) {
+            onDispose { circleViewModel.clearSessionState() }
+        }
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        DisposableEffect(lifecycle, circleViewModel, currentProfile.onboardingComplete) {
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME && currentProfile.onboardingComplete) circleViewModel.refresh()
+            }
+            lifecycle.addObserver(observer)
+            if (currentProfile.onboardingComplete && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                circleViewModel.refresh()
+            }
+            onDispose { lifecycle.removeObserver(observer) }
+        }
+        LaunchedEffect(pendingInvitation, user.id, currentProfile.onboardingComplete) {
+            val target = pendingInvitation ?: return@LaunchedEffect
+            val destination = target.destinationFor(user.id, currentProfile.onboardingComplete)
+            if (destination != null) {
+                navController.navigate(destination) { launchSingleTop = true }
+                circleViewModel.refresh()
+                onInvitationHandled()
+            } else if (!target.belongsTo(user.id)) {
+                onInvitationHandled()
             }
         }
         val coroutineScope = rememberCoroutineScope()
@@ -263,15 +301,9 @@ fun SaayaNavHost(
             }
 
             composable(Routes.TrustedCircle) {
-                val factory = remember(user.id) {
-                    TrustedCircleDependencies.viewModelFactory(user.id, authViewModel.retrofit)
-                }
-                val trustedCircleViewModel: TrustedCircleViewModel = viewModel(
-                    key = "trusted-circle:${user.id}", factory = factory
-                )
                 TrustedCircleScreen(
                     onBack = { navController.popBackStack() },
-                    trustedCircleViewModel = trustedCircleViewModel
+                    trustedCircleViewModel = circleViewModel
                 )
             }
             composable(Routes.IncidentAlert, arguments = listOf(navArgument("incidentId") { type = NavType.StringType })) { entry ->

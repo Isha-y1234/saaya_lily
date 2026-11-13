@@ -11,6 +11,12 @@ class SaayaMessagingService : FirebaseMessagingService() {
     }
 
     override fun onMessageReceived(message: RemoteMessage) {
+        if (message.data["type"] == InvitationNotificationPayload.TYPE) {
+            InvitationNotificationPayload.parse(message.data)?.let {
+                InvitationNotificationWork.enqueue(applicationContext, it)
+            }
+            return
+        }
         val data = message.data.toMutableMap()
         message.notification?.title?.let { data.putIfAbsent("title", it) }
         message.notification?.body?.let { data.putIfAbsent("body", it) }

@@ -4,6 +4,7 @@ from app.auth import CurrentUser
 from app.database import get_database
 from app.models.incident import IncidentResponse, serialize_incident
 from app.routes.incidents import incident_id
+from app.notifications import membership_accepted_before
 
 
 router = APIRouter(prefix="/incident-alerts", tags=["Read-only SOS alerts"])
@@ -25,4 +26,14 @@ def read_alert(id: str, user: CurrentUser, database=Depends(get_database)):
             link = database["notification_links"].find_one({"contactId": contact_id, "ownerId": incident["ownerId"], "recipientId": user_id})
             if contact is not None and link is not None:
                 return serialize_incident(incident)
+        # Membership grants cover only this active SOS summary. Do not add links
+        # or change the shared chat/evidence/reports/LiveKit authorization helper.
+        if incident["status"] == "ACTIVE":
+            for grant in snapshot.get("memberships", []):
+                contact = database["trusted_contacts"].find_one({"_id": grant["contactId"],
+                    "ownerId": incident["ownerId"], "invitedRecipientId": user_id})
+                if (contact is not None and contact.get("invitationId") == grant["invitationId"] and
+                        contact.get("decidedAt") == grant["decidedAt"] and
+                        membership_accepted_before(contact, incident.get("startedAt"))):
+                    return serialize_incident(incident)
     raise HTTPException(404, "Incident not found")

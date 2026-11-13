@@ -10,6 +10,7 @@ class GoogleSignInRequest(BaseModel):
 
 class UserResponse(BaseModel):
     id: str = Field(alias="_id")
+    saayaId: str
     name: str
     email: str
     createdAt: datetime
@@ -24,6 +25,7 @@ class SessionResponse(BaseModel):
 def serialize_user(document: dict) -> UserResponse:
     return UserResponse(
         _id=str(document["_id"]),
+        saayaId=document["saayaId"],
         name=document["name"],
         email=document["email"],
         createdAt=document["createdAt"],

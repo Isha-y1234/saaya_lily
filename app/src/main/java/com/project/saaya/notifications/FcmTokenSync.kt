@@ -38,6 +38,8 @@ object FcmTokenSync {
         WorkManager.getInstance(context).cancelUniqueWork(WORK)
         FcmRegistrationStore(context).clear()
         SosNotifications.clear(context)
+        WorkManager.getInstance(context).cancelAllWorkByTag(InvitationNotificationWork.TAG)
+        InvitationNotifications.clear(context)
         // Keep the SDK token stable. Asynchronous deletion can race the next account's
         // registration. Backend session revocation and receiver account checks invalidate access.
     }

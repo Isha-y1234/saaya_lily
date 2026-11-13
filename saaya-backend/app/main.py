@@ -1,6 +1,7 @@
 from contextlib import asynccontextmanager
 import logging
 import asyncio
+import secrets
 from contextlib import suppress
 
 from fastapi import FastAPI, Request
@@ -25,6 +26,7 @@ from app.routes.incident_alerts import router as incident_alerts_router
 from app.notifications import SosNotifier, fcm_readiness, initialize_fcm
 from app.live_safety import LiveSafetyService
 from app.routes.live_safety import router as live_safety_router
+from app.saaya_ids import initialize_saaya_ids
 
 
 logger = logging.getLogger(__name__)
@@ -57,6 +59,19 @@ async def lifespan(app: FastAPI):
         app.state.fcm_readiness = fcm_readiness(settings, app.state.sos_notifier.firebase_app)
         app.state.live_safety = LiveSafetyService(settings)
         app.state.database["users"].create_index("googleSub", unique=True)
+        initialize_saaya_ids(app.state.database)
+        app.state.database["trusted_contacts"].create_index(
+            [("ownerId", 1), ("invitedRecipientId", 1)], unique=True,
+            partialFilterExpression={"invitationStatus": "PENDING"},
+            name="one_pending_invitation_per_pair",
+        )
+        app.state.database["trusted_contacts"].create_index(
+            [("invitedRecipientId", 1), ("invitationStatus", 1)])
+        for contact in app.state.database["trusted_contacts"].find(
+                {"invitationStatus": "PENDING", "invitationId": None}):
+            app.state.database["trusted_contacts"].find_one_and_update(
+                {"_id": contact["_id"], "invitationStatus": "PENDING", "invitationId": None},
+                {"$set": {"invitationId": secrets.token_urlsafe(24)}})
         app.state.database["auth_sessions"].create_index("tokenHash", unique=True)
         app.state.database["auth_sessions"].create_index("expiresAt", expireAfterSeconds=0)
         app.state.database["incidents"].create_index(

@@ -10,6 +10,7 @@ from pymongo.errors import DuplicateKeyError
 from app.auth import CurrentUser, bearer, hash_session_token, verify_google_token
 from app.database import get_database
 from app.models.user import GoogleSignInRequest, SessionResponse, UserResponse, serialize_user
+from app.saaya_ids import ensure_saaya_id
 
 
 router = APIRouter(prefix="/users", tags=["Users"])
@@ -33,6 +34,7 @@ def sign_in(body: GoogleSignInRequest, request: Request, database=Depends(get_da
         user = database["users"].find_one({"googleSub": claims["sub"]})
         if user is None:
             raise
+    user = ensure_saaya_id(database["users"], user)
     token = secrets.token_urlsafe(32)
     expires_at = now + SESSION_LIFETIME
     database["auth_sessions"].insert_one({

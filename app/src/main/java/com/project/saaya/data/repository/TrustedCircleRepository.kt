@@ -4,6 +4,10 @@ import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.project.saaya.data.model.TrustedContact
 import com.project.saaya.data.remote.SaayaApiService
+import com.project.saaya.data.remote.ContactInvitationRequest
+import com.project.saaya.data.remote.ContactInvitationDecisionRequest
+import com.project.saaya.data.remote.ContactInvitationResponse
+import com.project.saaya.data.remote.InvitationStatus
 import retrofit2.HttpException
 import retrofit2.Response
 
@@ -24,7 +28,10 @@ object FastApiTrustedContactJsonMapper : TrustedContactJsonMapper {
                 relation = contact.requiredString("relation"),
                 phone = contact.requiredString("phone"),
                 initials = contact.requiredString("initials"),
-                id = contact.requiredString("_id")
+                id = contact.requiredString("_id"),
+                invitationStatus = contact.get("invitationStatus")?.takeUnless { it.isJsonNull }?.let {
+                    InvitationStatus.valueOf(it.asString)
+                }
             )
         }
     }
@@ -68,10 +75,68 @@ class TrustedCircleRepository(
         api.addContact(mapper.encodeNewContact(contact, ownerId)).requireSuccess()
     }
 
+    suspend fun createInvitationContact(contact: TrustedContact): TrustedContact {
+        val saved = api.createInvitationContact(mapper.encodeNewContact(contact, ownerId)).bodyOrThrow()
+        val envelope = JsonObject().apply {
+            add("contacts", com.google.gson.JsonArray().apply { add(saved) })
+        }
+        return mapper.decodeContacts(envelope).single()
+    }
+
     /** Use the backend _id, never a name or phone number. */
     suspend fun deleteContact(id: String) {
         require(id.isNotBlank()) { "Contact ID must not be blank" }
         api.deleteContact(id).requireSuccess()
+    }
+
+    /** Invite an account through an already-saved contact; its emergency phone is untouched. */
+    suspend fun sendInvitation(contactId: String, recipientSaayaId: String): ContactInvitationResponse {
+        require(contactId.isNotBlank()) { "Contact ID must not be blank" }
+        require(recipientSaayaId.isNotBlank()) { "Recipient Saaya ID must not be blank" }
+        return api.sendInvitation(contactId, ContactInvitationRequest(recipientSaayaId.trim()))
+            .invitationBody(contactId, InvitationStatus.PENDING)
+    }
+
+    suspend fun loadIncomingInvitations(): List<ContactInvitationResponse> {
+        val body = api.getIncomingInvitations().bodyOrThrow()
+        // Gson can leave required Kotlin fields null for malformed JSON.
+        val contacts = checkNotNull(body.contacts) { "Missing incoming invitations" }
+        return contacts.map { it.validated(InvitationStatus.PENDING) }
+    }
+
+    suspend fun acceptInvitation(contactId: String, invitationId: String): ContactInvitationResponse {
+        validateDecision(contactId, invitationId)
+        return api.acceptInvitation(contactId, ContactInvitationDecisionRequest(invitationId))
+            .invitationBody(contactId, InvitationStatus.ACCEPTED)
+    }
+
+    suspend fun rejectInvitation(contactId: String, invitationId: String): ContactInvitationResponse {
+        validateDecision(contactId, invitationId)
+        return api.rejectInvitation(contactId, ContactInvitationDecisionRequest(invitationId))
+            .invitationBody(contactId, InvitationStatus.REJECTED)
+    }
+
+    private fun validateDecision(contactId: String, invitationId: String) {
+        require(contactId.isNotBlank()) { "Contact ID must not be blank" }
+        require(invitationId.length == 32) { "Invitation ID must contain 32 characters" }
+    }
+
+    private fun Response<ContactInvitationResponse>.invitationBody(
+        contactId: String, status: InvitationStatus
+    ): ContactInvitationResponse = bodyOrThrow().validated(status).also {
+        check(it.id == contactId) { "Unexpected invitation contact ID" }
+    }
+
+    private fun ContactInvitationResponse.validated(status: InvitationStatus): ContactInvitationResponse = also {
+        check(listOf(id, ownerId, name, relation, phone, initials, createdAt, invitedRecipientId, invitedAt)
+            .all { !it.isNullOrBlank() } && invitationId?.length == 32 && invitationStatus == status) {
+            "Invalid invitation response"
+        }
+    }
+
+    private fun <T> Response<T>.bodyOrThrow(): T {
+        requireSuccess()
+        return body() ?: error("Invitation response has no JSON body")
     }
 
     private fun Response<*>.requireSuccess() {

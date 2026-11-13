@@ -92,6 +92,16 @@ class NotificationSettingsViewModelTest {
         override suspend fun getAlert(incidentId: String): Response<Incident> = error("Not used")
     }
     private class ContactsApi : SaayaApiService {
+        override suspend fun createInvitationContact(payload: JsonElement): Response<JsonElement> = error("Unused creation API")
+
+        override suspend fun sendInvitation(contactId: String, body: ContactInvitationRequest): Response<ContactInvitationResponse> =
+            error("Unused invitation API")
+        override suspend fun getIncomingInvitations(): Response<IncomingInvitationsResponse> = error("Unused invitation API")
+        override suspend fun acceptInvitation(contactId: String, body: ContactInvitationDecisionRequest): Response<ContactInvitationResponse> =
+            error("Unused invitation API")
+        override suspend fun rejectInvitation(contactId: String, body: ContactInvitationDecisionRequest): Response<ContactInvitationResponse> =
+            error("Unused invitation API")
+
         var fail = false
         var requestedOwner: String? = null
         override suspend fun getContacts(ownerId: String): Response<JsonElement> {

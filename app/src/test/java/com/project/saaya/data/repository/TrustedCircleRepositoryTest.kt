@@ -4,6 +4,10 @@ import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.project.saaya.data.model.TrustedContact
 import com.project.saaya.data.remote.SaayaApiService
+import com.project.saaya.data.remote.ContactInvitationRequest
+import com.project.saaya.data.remote.ContactInvitationDecisionRequest
+import com.project.saaya.data.remote.ContactInvitationResponse
+import com.project.saaya.data.remote.IncomingInvitationsResponse
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
@@ -68,6 +72,16 @@ class TrustedCircleRepositoryTest {
     }
 
     private class FakeApi : SaayaApiService {
+        override suspend fun createInvitationContact(payload: JsonElement): Response<JsonElement> = error("Unused creation API")
+
+        override suspend fun sendInvitation(contactId: String, body: ContactInvitationRequest): Response<ContactInvitationResponse> =
+            error("Unused invitation API")
+        override suspend fun getIncomingInvitations(): Response<IncomingInvitationsResponse> = error("Unused invitation API")
+        override suspend fun acceptInvitation(contactId: String, body: ContactInvitationDecisionRequest): Response<ContactInvitationResponse> =
+            error("Unused invitation API")
+        override suspend fun rejectInvitation(contactId: String, body: ContactInvitationDecisionRequest): Response<ContactInvitationResponse> =
+            error("Unused invitation API")
+
         var contactsResponse: Response<JsonElement> = Response.success(null)
         var mutationResponse: Response<Unit> = Response.success<Unit>(204, null)
         var addedPayload: JsonElement? = null
