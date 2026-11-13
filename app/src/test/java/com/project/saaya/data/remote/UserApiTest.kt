@@ -22,7 +22,7 @@ class UserApiTest {
             override fun write(session: AuthSession) {}
             override fun clear() {}
         })
-        val userJson = """{"_id":"stable-mongo-user","name":"Ananya","email":"ananya@example.com","createdAt":"2026-10-02T00:00:00Z"}"""
+        val userJson = """{"_id":"stable-mongo-user","name":"Ananya","email":"ananya@example.com","saayaId":"SAAYA-507F1F77BCF86CD799439011","createdAt":"2026-10-02T00:00:00Z"}"""
         val calls = mutableListOf<String>()
         val client = OkHttpClient.Builder().addInterceptor(AuthInterceptor(sessions)).addInterceptor { chain ->
             val request = chain.request()
@@ -51,6 +51,7 @@ class UserApiTest {
             .build().create(UserApiService::class.java)
         val session = api.signIn(GoogleSignInRequest("google-id-token-fixture")).body()!!
         assertEquals("stable-mongo-user", session.user.id)
+        assertEquals("SAAYA-507F1F77BCF86CD799439011", session.user.saayaId)
         assertEquals("opaque-session-fixture", session.token)
         assertEquals(2000000000L, session.expiresAt)
         sessions.activate(session)

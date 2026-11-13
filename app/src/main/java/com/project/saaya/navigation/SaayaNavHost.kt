@@ -37,10 +37,6 @@ import androidx.navigation.navArgument
 import com.project.saaya.notifications.FcmRegistrationEffect
 import com.project.saaya.notifications.SosNotificationPayload
 import com.project.saaya.data.remote.NotificationApiService
-import com.project.saaya.data.remote.SaayaApiService
-import com.project.saaya.data.repository.FastApiTrustedContactJsonMapper
-import com.project.saaya.data.repository.TrustedCircleRepository
-import com.project.saaya.ui.state.NotificationSettingsViewModel
 import com.project.saaya.data.remote.LiveSafetyApiService
 import com.project.saaya.data.repository.LiveSafetyRepository
 
@@ -55,7 +51,6 @@ private object Routes {
 
     const val Chat = "chat"
     const val TrustedCircle = "trusted_circle"
-    const val NotificationSettings = "notification_settings"
     const val IncidentAlert = "incident_alert/{incidentId}"
     const val LiveSafety = "live_safety/{incidentId}"
     const val LiveSafetyList = "live_safety_sessions"
@@ -111,7 +106,9 @@ fun SaayaNavHost(
         return
     }
     // Drop the previous account's navigation and ViewModels on sign-out/account switch.
-    key(user.id) {
+    // Discard older saved back stacks that may contain the retired notification_settings route.
+    // Notification tap targets remain independently restored by MainActivity.
+    key(user.id, "profile-safety-settings-v1") {
         val navController = rememberNavController()
         FcmRegistrationEffect(user.id, currentProfile.onboardingComplete)
         val notificationApi = remember(authViewModel.retrofit) {
@@ -278,6 +275,10 @@ fun SaayaNavHost(
             composable(Routes.Profile) {
                 ProfileScreen(
                     profile = currentProfile,
+                    saayaId = user.saayaId,
+                    isSaayaIdLoading = authState.isRefreshingProfile,
+                    saayaIdError = authState.profileError,
+                    onRetrySaayaId = { authViewModel.refreshProfile() },
                     onHomeClick = { navController.navigate(Routes.Home) { launchSingleTop = true } },
                     onJourneyClick = { navController.navigate(Routes.Journey) { launchSingleTop = true } },
                     onNetworkClick = { navController.navigate(Routes.Network) { launchSingleTop = true } },
@@ -289,7 +290,7 @@ fun SaayaNavHost(
                             repository.updateSosContact(phoneNumber)
                         }
                     },
-                    onNotificationSettings = { navController.navigate(Routes.NotificationSettings) },
+                    onLiveSafetySessions = { navController.navigate(Routes.LiveSafetyList) { launchSingleTop = true } },
                     onResetOnboarding = {
                         authViewModel.signOut()
                     }
@@ -352,15 +353,6 @@ fun SaayaNavHost(
                 }
                 LiveSafetyListScreen(liveRepository, onBack = { navController.popBackStack() },
                     onOpen = { navController.navigate("live_safety/$it") })
-            }
-            composable(Routes.NotificationSettings) {
-                val factory = remember(user.id) {
-                    NotificationSettingsViewModel.Factory(notificationApi, TrustedCircleRepository(
-                        authViewModel.retrofit.create(SaayaApiService::class.java), FastApiTrustedContactJsonMapper, user.id))
-                }
-                val notifications: NotificationSettingsViewModel = viewModel(key = "notification-settings:${user.id}", factory = factory)
-                NotificationSettingsScreen(notifications, onBack = { navController.popBackStack() },
-                    onLiveSessions = { navController.navigate(Routes.LiveSafetyList) })
             }
         }
         }

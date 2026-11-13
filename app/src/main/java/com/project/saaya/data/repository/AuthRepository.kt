@@ -11,6 +11,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import retrofit2.HttpException
@@ -20,7 +21,9 @@ data class AuthState(
     val isLoading: Boolean = true,
     val user: AuthenticatedUser? = null,
     val error: String? = null,
-    val canRetryRestore: Boolean = false
+    val canRetryRestore: Boolean = false,
+    val isRefreshingProfile: Boolean = false,
+    val profileError: String? = null
 )
 
 class AuthRepository(
@@ -66,6 +69,37 @@ class AuthRepository(
     }
 
     fun beginSignIn() { mutableState.value = AuthState() }
+
+    /** Refresh display data only; never replace a newer account/session or change SOS preferences. */
+    suspend fun refreshProfile() {
+        val session = sessions.current ?: return
+        mutableState.update { state ->
+            if (state.user?.id == session.user.id) state.copy(isRefreshingProfile = true, profileError = null) else state
+        }
+        try {
+            val user = api.getMe("Bearer ${session.token}").bodyOrThrow()
+            require(user.id == session.user.id) { "Session identity mismatch" }
+            mutableState.update { state ->
+                if (sessions.current?.token == session.token && state.user?.id == session.user.id)
+                    state.copy(user = user, profileError = if (user.saayaId.isNullOrBlank())
+                        "Your Saaya ID is unavailable. Please retry." else null)
+                else state
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            mutableState.update { state ->
+                if (sessions.current?.token == session.token && state.user?.id == session.user.id)
+                    state.copy(profileError = "Could not load your Saaya ID. Check your connection and retry.")
+                else state
+            }
+        } finally {
+            mutableState.update { state ->
+                if (sessions.current?.token == session.token && state.user?.id == session.user.id)
+                    state.copy(isRefreshingProfile = false) else state
+            }
+        }
+    }
     fun cancelSignIn() { mutableState.value = AuthState(isLoading = false) }
     fun signInFailed() {
         mutableState.value = AuthState(isLoading = false, error = "Could not sign in. Please try again.")

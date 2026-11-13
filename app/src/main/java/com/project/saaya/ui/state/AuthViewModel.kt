@@ -34,6 +34,11 @@ class AuthViewModel(
         viewModelScope.launch { repository.restore() }
     }
 
+    fun refreshProfile() {
+        if (uiState.value.isLoading || uiState.value.isRefreshingProfile) return
+        viewModelScope.launch { repository.refreshProfile() }
+    }
+
     fun signIn(activityContext: Context) {
         if (uiState.value.isLoading) return
         repository.beginSignIn()

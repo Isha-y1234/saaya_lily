@@ -1,5 +1,20 @@
 package com.project.saaya.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.delay
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -71,8 +86,18 @@ fun ProfileScreen(
     onChatClick: () -> Unit,
     onSaveSosContact: (String) -> Unit,
     onResetOnboarding: () -> Unit,
-    onNotificationSettings: () -> Unit = {}
+    onLiveSafetySessions: () -> Unit = {},
+    saayaId: String? = null,
+    isSaayaIdLoading: Boolean = false,
+    saayaIdError: String? = null,
+    onRetrySaayaId: () -> Unit = {}
 ) {
+
+    val context = LocalContext.current
+    var notificationSettingsError by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(saayaId) {
+        if (saayaId.isNullOrBlank()) onRetrySaayaId()
+    }
 
     var showResetDialog by rememberSaveable {
         mutableStateOf(false)
@@ -323,6 +348,8 @@ fun ProfileScreen(
                     modifier = Modifier.padding(16.dp)
                 ) {
 
+                    ProfileSaayaId(saayaId, isSaayaIdLoading, saayaIdError, onRetrySaayaId)
+                    ProfileDivider()
                     ProfileDetailRow(
                         icon = Icons.Outlined.Badge,
                         label = "Full name",
@@ -364,7 +391,21 @@ fun ProfileScreen(
                 currentNumber = profile.sosContactNumber,
                 onSave = onSaveSosContact
             )
-            TextButton(onClick = onNotificationSettings) { Text("Emergency notifications") }
+            Spacer(Modifier.height(16.dp))
+            SectionTitle(title = "Safety settings", subtitle = "Notifications and live safety")
+            TextButton(onClick = onLiveSafetySessions) { Text("View live safety sessions") }
+            TextButton(onClick = {
+                notificationSettingsError = null
+                val intent = if (Build.VERSION.SDK_INT >= 26) Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                else Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
+                try {
+                    context.startActivity(intent)
+                } catch (_: android.content.ActivityNotFoundException) {
+                    notificationSettingsError = "Notification settings are unavailable on this device."
+                }
+            }) { Text("Notification permissions") }
+            notificationSettingsError?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
 
             Spacer(
                 Modifier.height(22.dp)
@@ -897,7 +938,7 @@ private fun maskPhoneNumber(
         return "Not provided"
     }
 
-    return "+91 ••••••${phoneNumber.takeLast(4)}"
+    return "+91 Ã¢â‚¬Â¢Ã¢â‚¬Â¢Ã¢â‚¬Â¢Ã¢â‚¬Â¢Ã¢â‚¬Â¢Ã¢â‚¬Â¢${phoneNumber.takeLast(4)}"
 }
 
 
@@ -921,5 +962,42 @@ private fun verificationColor(
         SaayaSuccessGreen
     } else {
         SaayaEmergencyRed
+    }
+}
+
+
+@Composable
+private fun ProfileSaayaId(saayaId: String?, loading: Boolean, error: String?, onRetry: () -> Unit) {
+    val context = LocalContext.current
+    val clipboard = remember(context) { context.getSystemService(ClipboardManager::class.java) }
+    var copied by remember(saayaId) { mutableStateOf(false) }
+    var copyError by remember(saayaId) { mutableStateOf<String?>(null) }
+    LaunchedEffect(copied) {
+        if (copied) { delay(2000); copied = false }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Your Saaya ID", fontSize = 12.sp, color = SaayaTextSecondary)
+                Text(if (loading) "Loading Saaya ID?" else saayaId?.takeIf { it.isNotBlank() } ?: "Saaya ID unavailable",
+                    fontSize = 13.sp, color = SaayaBlack, fontWeight = FontWeight.Medium)
+            }
+            if (loading) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+            else IconButton(enabled = !saayaId.isNullOrBlank(), onClick = {
+                val fullId = saayaId?.takeIf { it.isNotBlank() } ?: return@IconButton
+                try {
+                    clipboard.setPrimaryClip(ClipData.newPlainText("Saaya ID", fullId))
+                    copyError = null
+                    copied = true
+                } catch (_: Exception) {
+                    copyError = "Could not copy your Saaya ID. Please retry."
+                }
+            }) { Icon(Icons.Outlined.ContentCopy, "Copy Saaya ID", tint = SaayaTextSecondary) }
+        }
+        if (copied) Text("Saaya ID copied", fontSize = 12.sp, color = SaayaSuccessGreen)
+        (copyError ?: error)?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
+        if (!loading && (saayaId.isNullOrBlank() || error != null)) {
+            TextButton(onClick = onRetry) { Text("Retry Saaya ID") }
+        }
     }
 }
