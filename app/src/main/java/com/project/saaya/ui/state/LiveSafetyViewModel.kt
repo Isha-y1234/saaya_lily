@@ -1,8 +1,10 @@
 package com.project.saaya.ui.state
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.project.saaya.data.repository.*
+import com.project.saaya.notifications.SosNotifications
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -37,6 +39,7 @@ data class LiveSafetyState(
 )
 
 class LiveSafetyViewModel(
+    private val applicationContext: Context,
     private val repository: LiveSafetyRepository,
     private val chatRepository: IncidentChatRepository,
     val media: SafetyMedia
@@ -54,11 +57,21 @@ class LiveSafetyViewModel(
         state.value = state.value.copy(loading = true, error = null, ended = false)
         connection = viewModelScope.launch {
             try {
-                val status = repository.status(incidentId)
+                val status = try {
+                    repository.status(incidentId)
+                } catch (e: HttpException) {
+                    if (e.code() in listOf(401, 403, 404, 409, 410)) {
+                        handleSessionEnd(incidentId)
+                        return@launch
+                    }
+                    throw e
+                }
+
                 if (!status.active) {
-                    state.value = state.value.copy(loading = false, ended = true)
+                    handleSessionEnd(incidentId)
                     return@launch
                 }
+
                 state.value = state.value.copy(role = status.role)
                 if (!publishingPermission) {
                     state.value = state.value.copy(
@@ -81,11 +94,18 @@ class LiveSafetyViewModel(
 
                 while (true) {
                     delay(5000)
-                    val current = repository.status(incidentId)
+                    val current = try {
+                        repository.status(incidentId)
+                    } catch (e: HttpException) {
+                        if (e.code() in listOf(401, 403, 404, 409, 410)) {
+                            handleSessionEnd(incidentId)
+                            return@launch
+                        }
+                        throw e
+                    }
+
                     if (!current.active) {
-                        media.disconnect()
-                        chatJob?.cancel()
-                        state.value = state.value.copy(role = status.role, ended = true, joined = false)
+                        handleSessionEnd(incidentId)
                         return@launch
                     }
                 }
@@ -93,14 +113,23 @@ class LiveSafetyViewModel(
                 throw cancelled
             } catch (failure: Exception) {
                 media.disconnect()
-                state.value = state.value.copy(
-                    loading = false, joined = false,
-                    error = if (failure is HttpException && failure.code() in listOf(401, 403, 404, 409))
-                        "This live session has ended or is no longer shared with your account."
-                    else "Live SOS is unavailable. Check your connection and retry."
-                )
+                if (failure is HttpException && failure.code() in listOf(401, 403, 404, 409)) {
+                    handleSessionEnd(incidentId)
+                } else {
+                    state.value = state.value.copy(
+                        loading = false, joined = false,
+                        error = "Live SOS is unavailable. Check your connection and retry."
+                    )
+                }
             }
         }
+    }
+
+    private fun handleSessionEnd(incidentId: String) {
+        media.disconnect()
+        chatJob?.cancel()
+        SosNotifications.clear(applicationContext, incidentId)
+        state.value = state.value.copy(ended = true, joined = false, loading = false, error = null, chatConnected = false)
     }
 
     private fun connectChat(id: String) {
@@ -114,7 +143,8 @@ class LiveSafetyViewModel(
                                 state.value = state.value.copy(
                                     chatStatus = "Chat unavailable.",
                                     chatDenied = true,
-                                    chatReadOnly = true
+                                    chatReadOnly = true,
+                                    chatConnected = false
                                 )
                                 return@collect
                             }

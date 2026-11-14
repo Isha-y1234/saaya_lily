@@ -20,7 +20,7 @@ import com.project.saaya.R
 
 object SosNotifications {
     const val CHANNEL = "saaya_sos_v2"
-    private const val ID = 1001
+    const val ID = 1001
 
     fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= 26) {
