@@ -112,9 +112,13 @@ object SosNotifications {
             .getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
     }
 
-    fun clear(context: Context) {
+    fun clear(context: Context, incidentId: String? = null) {
         val manager = context.getSystemService(NotificationManager::class.java)
-        manager.activeNotifications.filter { it.tag?.startsWith("saaya-sos:") == true }
-            .forEach { manager.cancel(it.tag, it.id) }
+        if (incidentId != null) {
+            manager.cancel("saaya-sos:$incidentId", ID)
+        } else {
+            manager.activeNotifications.filter { it.tag?.startsWith("saaya-sos:") == true }
+                .forEach { manager.cancel(it.tag, it.id) }
+        }
     }
 }

@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import com.project.saaya.live.LiveKitMediaClient
+import com.project.saaya.notifications.SosNotifications
 import com.project.saaya.ui.sos.LocalLiveSafetyViewModel
 import com.project.saaya.ui.theme.SaayaEmergencyRed
 import com.project.saaya.ui.theme.SaayaWhite
@@ -55,6 +56,8 @@ fun LiveSafetyScreen(
 
     var wantsJoin by rememberSaveable(incidentId) { mutableStateOf(true) }
     var showChat by rememberSaveable { mutableStateOf(false) }
+    var draft by rememberSaveable { mutableStateOf("") }
+    var retryTrigger by remember { mutableStateOf(0) }
 
     var permissionVersion by remember { mutableStateOf(0) }
 
@@ -66,7 +69,12 @@ fun LiveSafetyScreen(
         permissionVersion++
     }
 
-    LaunchedEffect(wantsJoin, permissionVersion, incidentId) {
+    // Clear notification for this incident as soon as we enter
+    LaunchedEffect(incidentId) {
+        SosNotifications.clear(context, incidentId)
+    }
+
+    LaunchedEffect(wantsJoin, permissionVersion, incidentId, retryTrigger) {
         if (wantsJoin) {
             model.join(incidentId, permissionsGranted())
         }
@@ -88,8 +96,13 @@ fun LiveSafetyScreen(
                             Text("Back to Home", color = SaayaWhite)
                         }
                     } else if (state.error != null) {
-                        Text(state.error!!, color = SaayaEmergencyRed, modifier = Modifier.padding(16.dp))
-                        TextButton(onClick = { wantsJoin = true }) {
+                        Text(
+                            text = state.error!!,
+                            color = SaayaEmergencyRed,
+                            modifier = Modifier.padding(16.dp),
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        )
+                        TextButton(onClick = { retryTrigger++ }) {
                             Text("Retry Connection", color = SaayaWhite)
                         }
                     }
@@ -144,19 +157,33 @@ fun LiveSafetyScreen(
                         Icon(Icons.AutoMirrored.Filled.Chat, "Chat", tint = SaayaWhite)
                     }
 
+                    val isPublisher = state.role == "publisher"
                     IconButton(
                         onClick = {
-                            if (state.role == "publisher") onEndIncident()
+                            if (isPublisher) onEndIncident()
                             model.leave()
                             onBack()
                         },
                         modifier = Modifier.size(72.dp),
                         colors = IconButtonDefaults.iconButtonColors(containerColor = SaayaEmergencyRed)
                     ) {
-                        Icon(Icons.Default.CallEnd, "End Call", tint = SaayaWhite, modifier = Modifier.size(32.dp))
+                        Icon(
+                            imageVector = Icons.Default.CallEnd,
+                            contentDescription = if (isPublisher) "End Call" else "Leave Call",
+                            tint = SaayaWhite,
+                            modifier = Modifier.size(32.dp)
+                        )
                     }
 
-                    if (state.role == "publisher") {
+                    if (isPublisher) {
+                        IconButton(
+                            onClick = onEvidence,
+                            colors = IconButtonDefaults.iconButtonColors(containerColor = SaayaWhite.copy(alpha = 0.2f))
+                        ) {
+                            Icon(Icons.Default.Warning, "Evidence", tint = SaayaWhite)
+                        }
+                    } else {
+                        // Recipient can also access evidence screen (read-only)
                         IconButton(
                             onClick = onEvidence,
                             colors = IconButtonDefaults.iconButtonColors(containerColor = SaayaWhite.copy(alpha = 0.2f))
