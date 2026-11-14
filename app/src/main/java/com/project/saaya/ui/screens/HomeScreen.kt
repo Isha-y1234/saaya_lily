@@ -10,6 +10,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,12 +27,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -47,6 +51,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -57,6 +62,7 @@ import com.google.android.gms.location.LocationRequest
 import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
+import com.project.saaya.R
 import com.project.saaya.data.model.UserProfile
 import com.project.saaya.ui.components.HomeTab
 import com.project.saaya.ui.components.SaayaBottomNavigationBar
@@ -81,6 +87,7 @@ fun HomeScreen(
     onSaveSosContact: (String) -> Unit,
     onLiveSafetyClick: (String) -> Unit = {},
     onIncidentChatClick: (String) -> Unit = {},
+    onAllIncidentsClick: () -> Unit = {},
     onEvidenceClick: (String) -> Unit = {},
     onReportsClick: (String) -> Unit = {},
     onResourcesClick: () -> Unit = {},
@@ -224,24 +231,115 @@ fun HomeScreen(
                     modifier = Modifier.fillMaxWidth()) { Text("Share live safety") }
             }
 
+            Spacer(Modifier.height(24.dp))
+
+            /*
+             * INCIDENT HISTORY CARD
+             */
+            IncidentHistoryAccessCard(
+                incidentCount = incidentState.incidents.size,
+                onClick = onAllIncidentsClick
+            )
+
+            Spacer(Modifier.height(16.dp))
+
             incidentState.incidents.firstOrNull()?.let { recent ->
-                TextButton(onClick = { onReportsClick(recent.id) }) { Text("Incident Reports") }
-                if (recent.status != "ACTIVE") TextButton(onClick = { onEvidenceClick(recent.id) }, modifier = Modifier.fillMaxWidth()) {
-                    Text("View latest incident evidence")
-                }
-                TextButton(onClick = { onIncidentChatClick(recent.id) }, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (recent.status == "ACTIVE") "Open incident chat" else "View latest incident chat")
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    color = SaayaSurface,
+                    border = BorderStroke(1.dp, SaayaBorder)
+                ) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text("MOST RECENT INCIDENT", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = SaayaTextSecondary)
+                        Spacer(Modifier.height(8.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Outlined.Warning, null, tint = SaayaEmergencyRed, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(recent.status, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Spacer(Modifier.width(8.dp))
+                            Text("ID: ${recent.id.takeLast(6)}", fontSize = 11.sp, color = SaayaTextSecondary)
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(
+                                onClick = { onReportsClick(recent.id) },
+                                modifier = Modifier.weight(1f)
+                            ) { Text("Reports", fontSize = 12.sp) }
+                            
+                            TextButton(
+                                onClick = { onIncidentChatClick(recent.id) },
+                                modifier = Modifier.weight(1f)
+                            ) { Text("Chat Log", fontSize = 12.sp) }
+                        }
+                    }
                 }
             }
+
             Spacer(
                 Modifier.height(28.dp)
             )
 
-            TextButton(onClick = onResourcesClick) { Text("Legal & Emergency Resources (available offline)") }
             IncidentFeed()
 
             Spacer(
                 Modifier.height(70.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun IncidentHistoryAccessCard(
+    incidentCount: Int,
+    onClick: () -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        color = SaayaBlack,
+        onClick = onClick
+    ) {
+        Row(
+            modifier = Modifier.padding(20.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                modifier = Modifier.size(44.dp),
+                shape = CircleShape,
+                color = SaayaWhite.copy(alpha = 0.15f)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Outlined.History,
+                        contentDescription = null,
+                        tint = SaayaWhite,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+            
+            Spacer(Modifier.width(16.dp))
+            
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Incident Logs",
+                    color = SaayaWhite,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = if (incidentCount > 0) "$incidentCount saved incidents" else "No incidents recorded",
+                    color = SaayaWhite.copy(alpha = 0.6f),
+                    fontSize = 11.sp
+                )
+            }
+            
+            Icon(
+                imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
+                contentDescription = null,
+                tint = SaayaWhite,
+                modifier = Modifier.size(20.dp)
             )
         }
     }
@@ -259,10 +357,10 @@ private fun HomeTopBar(
     ) {
 
         Icon(
-            imageVector = Icons.Filled.Shield,
+            painter = painterResource(id = R.drawable.ic_saaya_logo),
             contentDescription = "Saaya",
-            tint = SaayaBlack,
-            modifier = Modifier.size(22.dp)
+            tint = Color.Unspecified,
+            modifier = Modifier.size(26.dp)
         )
 
         Spacer(
@@ -371,6 +469,7 @@ private fun SafetyStatusCard(
 
             Column {
 
+                @Suppress("DEPRECATION")
                 Text(
                     text = title,
 
@@ -693,6 +792,7 @@ private fun IncidentCard(
                     Modifier.height(5.dp)
                 )
 
+                @Suppress("DEPRECATION")
                 Text(
                     text = title,
 

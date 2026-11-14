@@ -53,7 +53,7 @@ class LiveSafetyViewModel(
     private var microphoneJob: Job? = null
     private var currentIncidentId: String? = null
 
-    fun join(incidentId: String, publishingPermission: Boolean) {
+    fun join(incidentId: String, publishingPermission: Boolean, rejoinOnly: Boolean = false) {
         if (state.value.loading || (state.value.joined && currentIncidentId == incidentId)) return
         currentIncidentId = incidentId
         connection?.cancel()
@@ -70,7 +70,7 @@ class LiveSafetyViewModel(
                     throw e
                 }
 
-                if (!status.active) {
+                if (!status.active || (rejoinOnly && !status.sessionActive)) {
                     handleSessionEnd(incidentId)
                     return@launch
                 }
@@ -83,7 +83,7 @@ class LiveSafetyViewModel(
                     )
                     return@launch
                 }
-                val credential = repository.join(incidentId)
+                val credential = if (rejoinOnly) repository.rejoin(incidentId) else repository.join(incidentId)
                 require(credential.role == status.role)
                 media.connect(
                     credential.url, credential.token,
@@ -108,7 +108,7 @@ class LiveSafetyViewModel(
                         throw e
                     }
 
-                    if (!current.active) {
+                    if (!current.active || (rejoinOnly && !current.sessionActive)) {
                         handleSessionEnd(incidentId)
                         return@launch
                     }

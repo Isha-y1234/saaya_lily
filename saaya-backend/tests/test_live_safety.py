@@ -17,6 +17,7 @@ def live(client, monkeypatch):
             self.created, self.deleted, self.removed, self.updated = [], [], [], []
             self.fail = False
             self.fail_close = False
+            self.room_exists = True
 
         async def __aenter__(self):
             return SimpleNamespace(room=self)
@@ -33,6 +34,10 @@ def live(client, monkeypatch):
             if self.fail_close:
                 raise RuntimeError("test-private-sdk-error")
             self.removed.append(request)
+
+        async def list_rooms(self, request):
+            return SimpleNamespace(rooms=[SimpleNamespace(name=name) for name in set(self.created)
+                if self.room_exists and name not in self.deleted and name in request.names])
 
         async def update_participant(self, request):
             if self.fail:
@@ -300,3 +305,28 @@ def test_audio_permission_failure_does_not_close_working_session(client, sign_in
     assert client.post(f"/incidents/{id}/live/audio", headers=viewer).status_code == 503
     assert not live.removed and not live.deleted
     assert client.get(f"/incidents/{id}/live", headers=viewer).json()["active"]
+
+
+def test_history_rejoin_requires_authorization_open_session_and_existing_livekit_room(client, database, sign_in, live):
+    _, owner, viewer, contact = pair(client, sign_in)
+    id = client.post("/incidents", headers=owner, json={}).json()["id"]
+    rooms_before = list(live.created)
+    assert client.get(f"/incidents/{id}/live", headers=viewer).json()["sessionActive"] is True
+    result = client.post(f"/incidents/{id}/live/rejoin", headers=viewer)
+    assert result.status_code == 200
+    assert decode(result)["video"]["room"] == rooms_before[0]
+    assert live.created == rooms_before
+    live.room_exists = False
+    assert client.get(f"/incidents/{id}/live?verifySession=true", headers=viewer).json()["sessionActive"] is False
+    assert client.post(f"/incidents/{id}/live/rejoin", headers=viewer).status_code == 409
+    live.room_exists = True
+    database["livekit_sessions"].documents[0]["status"] = "CLOSED"
+    assert client.get(f"/incidents/{id}/live", headers=viewer).json()["sessionActive"] is False
+    assert client.post(f"/incidents/{id}/live/rejoin", headers=owner).status_code == 409
+    database["livekit_sessions"].documents[0]["status"] = "OPEN"
+    client.delete(f"/notification-links/{contact['_id']}", headers=owner)
+    assert client.post(f"/incidents/{id}/live/rejoin", headers=viewer).status_code == 404
+    assert client.post(f"/incidents/{id}/live/rejoin").status_code == 401
+    client.patch(f"/incidents/{id}/end", headers=owner)
+    assert client.post(f"/incidents/{id}/live/rejoin", headers=owner).status_code == 409
+    assert live.created == rooms_before

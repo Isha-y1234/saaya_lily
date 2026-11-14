@@ -11,10 +11,12 @@ class LiveSafetyRepository(private val api: LiveSafetyApiService) {
         if (!response.isSuccessful) throw HttpException(response)
     }
     suspend fun activeIncidents() = api.activeIncidents().bodyOrThrow().incidents
-    suspend fun status(id: String) = api.status(id).bodyOrThrow().also {
+    suspend fun status(id: String, verifySession: Boolean = false) = api.status(id, verifySession).bodyOrThrow().also {
         require(it.incidentId == id && it.role in setOf("publisher", "viewer"))
     }
-    suspend fun join(id: String): LiveSafetyJoin = api.join(id).bodyOrThrow().also {
+    suspend fun rejoin(id: String): LiveSafetyJoin = validateJoin(id, api.rejoin(id).bodyOrThrow())
+    suspend fun join(id: String): LiveSafetyJoin = validateJoin(id, api.join(id).bodyOrThrow())
+    private fun validateJoin(id: String, credential: LiveSafetyJoin): LiveSafetyJoin = credential.also {
         require(it.incidentId == id && it.role in setOf("publisher", "viewer"))
         require(it.url.startsWith("wss://") && it.token.isNotBlank() && it.expiresIn in 1..600)
     }

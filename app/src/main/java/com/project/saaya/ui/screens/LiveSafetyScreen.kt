@@ -45,7 +45,8 @@ fun LiveSafetyScreen(
     userId: String,
     onBack: () -> Unit,
     onEndIncident: () -> Unit,
-    onEvidence: () -> Unit = {}
+    onEvidence: () -> Unit = {},
+    rejoinOnly: Boolean = false
 ) {
     val context = LocalContext.current
     val model = requireNotNull(LocalLiveSafetyViewModel.current)
@@ -79,9 +80,9 @@ fun LiveSafetyScreen(
         SosNotifications.clear(context, incidentId)
     }
 
-    LaunchedEffect(wantsJoin, permissionVersion, incidentId, retryTrigger) {
+    LaunchedEffect(wantsJoin, permissionVersion, incidentId, retryTrigger, rejoinOnly) {
         if (wantsJoin) {
-            model.join(incidentId, permissionsGranted())
+            model.join(incidentId, permissionsGranted(), rejoinOnly)
         }
     }
 

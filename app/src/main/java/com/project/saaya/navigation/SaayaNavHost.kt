@@ -58,7 +58,8 @@ private object Routes {
     const val Chat = "chat"
     const val TrustedCircle = "trusted_circle"
     const val IncidentAlert = "incident_alert/{incidentId}"
-    const val LiveSafety = "live_safety/{incidentId}"
+    const val LiveSafety = "live_safety/{incidentId}?rejoin={rejoin}"
+    const val IncidentHistory = "incident_history"
     const val LiveSafetyList = "live_safety_sessions"
     const val SosCountdown = "sos_countdown"
 }
@@ -67,7 +68,7 @@ private object Routes {
 fun SaayaNavHost(
     repository: UserPreferencesRepository,
     authViewModel: AuthViewModel,
-    pendingSosAlert: SosNotificationPayload? = null,
+    pendingSosAlert: SosNotificationAlertPayload? = null,
     onSosAlertHandled: () -> Unit = {},
     pendingInvitation: InvitationNotificationTarget? = null,
     onInvitationHandled: () -> Unit = {}
@@ -107,13 +108,11 @@ fun SaayaNavHost(
         return
     }
     val currentProfile = storedProfile ?: return
-    // DataStore and authentication emit independently; never render the previous account's profile.
     if (currentProfile.authenticatedUserId != user.id) {
         SplashScreen(onFinished = {})
         return
     }
-    // Drop the previous account's navigation and ViewModels on sign-out/account switch.
-    key(user.id, "profile-safety-settings-v1") {
+    key(user.id, "profile-safety-settings-v2") {
         val navController = rememberNavController()
         FcmRegistrationEffect(user.id, currentProfile.onboardingComplete)
         val notificationApi = remember(authViewModel.retrofit) {
@@ -129,7 +128,6 @@ fun SaayaNavHost(
                 onSosAlertHandled()
             }
         }
-        // One account-scoped model refreshes even when Home is the visible screen.
         val circleFactory = remember(user.id, authViewModel.retrofit) {
             TrustedCircleDependencies.viewModelFactory(user.id, authViewModel.retrofit)
         }
@@ -247,6 +245,7 @@ fun SaayaNavHost(
                     onActivityClick = { navController.navigate(Routes.Activity) { launchSingleTop = true } },
                     onProfileClick = { navController.navigate(Routes.Profile) { launchSingleTop = true } },
                     onChatClick = { navController.navigate(Routes.Chat) },
+                    onAllIncidentsClick = { navController.navigate(Routes.IncidentHistory) { launchSingleTop = true } },
                     onIncidentChatClick = { incidentId ->
                         val incident = incidentViewModel.uiState.value.activeIncident
                         if (incident?.id == incidentId) {
@@ -311,7 +310,8 @@ fun SaayaNavHost(
                     onActivityClick = { navController.navigate(Routes.Activity) { launchSingleTop = true } },
                     onProfileClick = { navController.navigate(Routes.Profile) { launchSingleTop = true } },
                     onTrustedCircleClick = { navController.navigate(Routes.TrustedCircle) },
-                    onChatClick = { navController.navigate(Routes.Chat) }
+                    onChatClick = { navController.navigate(Routes.Chat) },
+                    onResourcesClick = { navController.navigate("support_resources") }
                 )
             }
 
@@ -396,14 +396,25 @@ fun SaayaNavHost(
                 val api = remember(authViewModel.retrofit) { authViewModel.retrofit.create(com.project.saaya.data.remote.ReportsApiService::class.java) }
                 IncidentReportsScreen(id,user.id,api,onBack = { navController.popBackStack() },onResources = { navController.navigate("support_resources") })
             }
-            composable(Routes.LiveSafety, arguments = listOf(navArgument("incidentId") { type = NavType.StringType })) { entry ->
+            composable(Routes.IncidentHistory) {
+                IncidentHistoryScreen(incidentViewModel, liveSafetyRepository, user.id,
+                    onBack = { navController.popBackStack() },
+                    onChat = { navController.navigate("incident_chat/$it") },
+                    onReports = { navController.navigate("reports/$it") },
+                    onRejoin = { navController.navigate("live_safety/$it?rejoin=true") { launchSingleTop = true } })
+            }
+            composable(Routes.LiveSafety, arguments = listOf(
+                navArgument("incidentId") { type = NavType.StringType },
+                navArgument("rejoin") { type = NavType.BoolType; defaultValue = false }
+            )) { entry ->
                 val id = entry.arguments?.getString("incidentId").orEmpty()
                 LiveSafetyScreen(
                     incidentId = id,
                     userId = user.id,
                     onBack = { navController.popBackStack() },
                     onEvidence = { navController.navigate("evidence/$id") },
-                    onEndIncident = { incidentViewModel.endIncident(id) }
+                    onEndIncident = { incidentViewModel.endIncident(id) },
+                    rejoinOnly = entry.arguments?.getBoolean("rejoin") == true
                 )
             }
             composable(Routes.LiveSafetyList) {
@@ -414,3 +425,5 @@ fun SaayaNavHost(
         }
     }
 }
+
+typealias SosNotificationAlertPayload = SosNotificationPayload

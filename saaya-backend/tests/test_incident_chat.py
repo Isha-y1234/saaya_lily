@@ -145,3 +145,16 @@ def test_active_membership_viewer_can_send_without_bypassing_authorization(clien
                 receiver.receive_json()
     assert len(database["incident_messages"].documents) == 1
     assert client.get(f"/incidents/{id}/chat/messages", headers=viewer).status_code == 404
+
+
+def test_chat_summary_endpoint_is_removed_while_history_remains_available(client, sign_in, monkeypatch):
+    from app import analysis
+    _, owner, _ = sign_in("chat-history-without-summary")
+    id = client.post("/incidents", headers=owner, json={}).json()["id"]
+    monkeypatch.setattr(analysis, "invoke", lambda payload: pytest.fail("Chat history must not invoke AI"))
+    assert client.post(f"/incidents/{id}/chat/summary", headers=owner,
+                       json={"consent": True}).status_code == 404
+    assert "/incidents/{id}/chat/summary" not in client.get("/openapi.json").json()["paths"]
+    assert client.get(f"/incidents/{id}/chat/messages", headers=owner).status_code == 200
+    with open_chat(client, id, owner) as ws:
+        assert ws.receive_json()["messages"] == []

@@ -15,7 +15,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.Security
@@ -30,10 +29,13 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.project.saaya.R
 import com.project.saaya.ui.theme.SaayaBlack
 import com.project.saaya.ui.theme.SaayaSurface
 import com.project.saaya.ui.theme.SaayaTextSecondary
@@ -93,17 +95,17 @@ fun WelcomeScreen(
             Spacer(Modifier.height(52.dp))
 
             Icon(
-                imageVector = Icons.Filled.Shield,
-                contentDescription = null,
-                modifier = Modifier.size(50.dp),
-                tint = SaayaBlack
+                painter = painterResource(id = R.drawable.ic_saaya_logo),
+                contentDescription = "Saaya Logo",
+                modifier = Modifier.size(64.dp),
+                tint = Color.Unspecified
             )
 
             Spacer(Modifier.height(18.dp))
 
             Text(
                 text = "Saaya",
-                fontSize = 40.sp,
+                fontSize = 42.sp,
                 fontWeight = FontWeight.Bold,
                 color = SaayaBlack,
                 letterSpacing = (-1).sp

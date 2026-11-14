@@ -26,6 +26,7 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.People
 import androidx.compose.material.icons.outlined.Phone
+import androidx.compose.material.icons.outlined.Gavel
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
@@ -93,17 +94,7 @@ data class OfflineHelpline(
     val description: String
 )
 
-/*
- * Faculty of Technology,
- * Maharishi Kanad Bhawan,
- * University of Delhi.
- */
-private val FACULTY_OF_TECHNOLOGY =
-    LatLng(
-        28.68753,
-        77.21415
-    )
-
+private val FACULTY_OF_TECHNOLOGY = LatLng(28.68753, 77.21415)
 private const val CAMPUS_BOUNDARY_RADIUS = 100.0
 
 @Composable
@@ -114,233 +105,83 @@ fun NetworkScreen(
     onActivityClick: () -> Unit,
     onProfileClick: () -> Unit,
     onTrustedCircleClick: () -> Unit,
-    onChatClick: () -> Unit
+    onChatClick: () -> Unit,
+    onResourcesClick: () -> Unit = {}
 ) {
 
     val context = androidx.compose.ui.platform.LocalContext.current
-
-    var currentLocation by remember {
-        mutableStateOf<Location?>(null)
-    }
-
-    var showHelplines by rememberSaveable {
-        mutableStateOf(true)
-    }
-
-    var sosError by rememberSaveable {
-        mutableStateOf<String?>(null)
-    }
+    var currentLocation by remember { mutableStateOf<Location?>(null) }
+    var showHelplines by rememberSaveable { mutableStateOf(true) }
+    var sosError by rememberSaveable { mutableStateOf<String?>(null) }
 
     val callSosContact = rememberSosCallAction(
         phoneNumber = userProfile.sosContactNumber,
-        onError = {
-            sosError = it
-        }
+        onError = { sosError = it }
     )
 
-    /*
-     * LOCATION PERMISSION
-     */
-    val locationPermissionLauncher =
-        rememberLauncherForActivityResult(
-            ActivityResultContracts.RequestPermission()
-        ) { granted ->
-
-            if (granted) {
-
-                getCurrentLocation(context) {
-                    currentLocation = it
-                }
-            }
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            getCurrentLocation(context) { currentLocation = it }
         }
+    }
 
     LaunchedEffect(Unit) {
-
-        if (
-            ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.ACCESS_FINE_LOCATION
-            ) == PackageManager.PERMISSION_GRANTED
-        ) {
-
-            getCurrentLocation(context) {
-                currentLocation = it
-            }
-
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
+            getCurrentLocation(context) { currentLocation = it }
         } else {
-
-            locationPermissionLauncher.launch(
-                Manifest.permission.ACCESS_FINE_LOCATION
-            )
+            locationPermissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
         }
     }
 
-    /*
-     * CAMERA
-     *
-     * The map starts at Faculty of Technology,
-     * not at the user's exact location.
-     */
-    val cameraPositionState =
-        rememberCameraPositionState()
-
+    val cameraPositionState = rememberCameraPositionState()
     LaunchedEffect(Unit) {
-
-        cameraPositionState.animate(
-            CameraUpdateFactory.newLatLngZoom(
-                FACULTY_OF_TECHNOLOGY,
-                17f
-            )
-        )
+        cameraPositionState.animate(CameraUpdateFactory.newLatLngZoom(FACULTY_OF_TECHNOLOGY, 17f))
     }
 
-    /*
-     * SAFETY PLACES
-     *
-     * These are currently demo/static locations.
-     * Later these should come from your backend.
-     */
     val safetyPlaces = remember {
-
         listOf(
-
-            SafetyPlace(
-                name = "Nearby Police Station",
-                type = SafetyPlaceType.POLICE,
-                location = LatLng(
-                    28.68820,
-                    77.21360
-                )
-            ),
-
-            SafetyPlace(
-                name = "Nearby Hospital",
-                type = SafetyPlaceType.HOSPITAL,
-                location = LatLng(
-                    28.68670,
-                    77.21520
-                )
-            ),
-
-            SafetyPlace(
-                name = "Saaya Help Point",
-                type = SafetyPlaceType.HELPLINE,
-                location = LatLng(
-                    28.68790,
-                    77.21500
-                )
-            )
+            SafetyPlace("Nearby Police Station", SafetyPlaceType.POLICE, LatLng(28.68820, 77.21360)),
+            SafetyPlace("Nearby Hospital", SafetyPlaceType.HOSPITAL, LatLng(28.68670, 77.21520)),
+            SafetyPlace("Saaya Help Point", SafetyPlaceType.HELPLINE, LatLng(28.68790, 77.21500))
         )
     }
 
-    /*
-     * DEMO CLUSTER DATA
-     *
-     * No individual user markers.
-     */
     val userClusters = remember {
-
         listOf(
-
-            UserCluster(
-                location = LatLng(
-                    28.68765,
-                    77.21425
-                ),
-                userCount = 8
-            ),
-
-            UserCluster(
-                location = LatLng(
-                    28.68720,
-                    77.21375
-                ),
-                userCount = 4
-            ),
-
-            UserCluster(
-                location = LatLng(
-                    28.68805,
-                    77.21470
-                ),
-                userCount = 6
-            )
+            UserCluster(LatLng(28.68765, 77.21425), 8),
+            UserCluster(LatLng(28.68720, 77.21375), 4),
+            UserCluster(LatLng(28.68805, 77.21470), 6)
         )
     }
 
-    /*
-     * OFFLINE DIRECTORY
-     *
-     * This data is bundled with the app.
-     * No internet connection is required to display it.
-     */
     val offlineHelplines = remember {
-
         listOf(
-
-            OfflineHelpline(
-                name = "Women Helpline",
-                number = "181",
-                description = "Women in distress"
-            ),
-
-            OfflineHelpline(
-                name = "Police Emergency",
-                number = "112",
-                description = "Emergency response"
-            ),
-
-            OfflineHelpline(
-                name = "Women Police Helpline",
-                number = "1091",
-                description = "Women police assistance"
-            ),
-
-            OfflineHelpline(
-                name = "Ambulance",
-                number = "108",
-                description = "Medical emergency"
-            ),
-
-            OfflineHelpline(
-                name = "Child Helpline",
-                number = "1098",
-                description = "Child emergency support"
-            )
+            OfflineHelpline("Women Helpline", "181", "Women in distress"),
+            OfflineHelpline("Police Emergency", "112", "Emergency response"),
+            OfflineHelpline("Women Police Helpline", "1091", "Women police assistance"),
+            OfflineHelpline("Ambulance", "108", "Medical emergency"),
+            OfflineHelpline("Child Helpline", "1098", "Child emergency support")
         )
     }
 
     Scaffold(
         containerColor = SaayaWhite,
-
         bottomBar = {
-
             SaayaBottomNavigationBar(
                 selectedTab = HomeTab.Network,
-
                 onTabSelected = { tab ->
-
                     when (tab) {
-
-                        HomeTab.Home ->
-                            onHomeClick()
-
-                        HomeTab.Journey ->
-                            onJourneyClick()
-
-                        HomeTab.Network ->
-                            Unit
-
-                        HomeTab.Activity ->
-                            onActivityClick()
-
-                        HomeTab.Profile ->
-                            onProfileClick()
+                        HomeTab.Home -> onHomeClick()
+                        HomeTab.Journey -> onJourneyClick()
+                        HomeTab.Network -> Unit
+                        HomeTab.Activity -> onActivityClick()
+                        HomeTab.Profile -> onProfileClick()
                     }
                 }
             )
         },
-
         floatingActionButton = {
             SmallSosButton(onClick = {
                 if (userProfile.sosContactNumber.isBlank()) {
@@ -350,837 +191,152 @@ fun NetworkScreen(
                 }
             })
         },
-
         floatingActionButtonPosition = FabPosition.Start
-
     ) { padding ->
 
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-        ) {
-
-            /*
-             * MAP
-             */
+        Box(modifier = Modifier.fillMaxSize().padding(padding)) {
             GoogleMap(
                 modifier = Modifier.fillMaxSize(),
-
-                cameraPositionState =
-                    cameraPositionState,
-
-                properties = MapProperties(
-                    isMyLocationEnabled =
-                        currentLocation != null
-                ),
-
-                uiSettings = MapUiSettings(
-                    zoomControlsEnabled = false,
-                    compassEnabled = false,
-                    mapToolbarEnabled = false,
-                    myLocationButtonEnabled = true
-                )
+                cameraPositionState = cameraPositionState,
+                properties = MapProperties(isMyLocationEnabled = currentLocation != null),
+                uiSettings = MapUiSettings(zoomControlsEnabled = false, compassEnabled = false, mapToolbarEnabled = false, myLocationButtonEnabled = true)
             ) {
-
-                /*
-                 * 100 METRE PRIVACY / COMMUNITY BOUNDARY
-                 */
-                Circle(
-                    center =
-                        FACULTY_OF_TECHNOLOGY,
-
-                    radius =
-                        CAMPUS_BOUNDARY_RADIUS,
-
-                    fillColor =
-                        SaayaEmergencyRed.copy(
-                            alpha = 0.07f
-                        ),
-
-                    strokeColor =
-                        SaayaEmergencyRed.copy(
-                            alpha = 0.45f
-                        ),
-
-                    strokeWidth = 2.5f
-                )
-
-                /*
-                 * FACULTY OF TECHNOLOGY CENTER
-                 */
-                Marker(
-                    state = rememberMarkerState(
-                        position =
-                            FACULTY_OF_TECHNOLOGY
-                    ),
-
-                    title = "Faculty of Technology",
-
-                    snippet =
-                        "100 m Saaya community zone"
-                )
-
-                /*
-                 * SAFETY LOCATIONS
-                 */
+                Circle(center = FACULTY_OF_TECHNOLOGY, radius = CAMPUS_BOUNDARY_RADIUS, fillColor = SaayaEmergencyRed.copy(alpha = 0.07f), strokeColor = SaayaEmergencyRed.copy(alpha = 0.45f), strokeWidth = 2.5f)
+                Marker(state = rememberMarkerState(position = FACULTY_OF_TECHNOLOGY), title = "Faculty of Technology", snippet = "100 m Saaya community zone")
                 safetyPlaces.forEach { place ->
-
-                    Marker(
-                        state = rememberMarkerState(
-                            position =
-                                place.location
-                        ),
-
-                        title = place.name,
-
-                        snippet =
-                            when (place.type) {
-
-                                SafetyPlaceType.POLICE ->
-                                    "Police assistance"
-
-                                SafetyPlaceType.HOSPITAL ->
-                                    "Medical assistance"
-
-                                SafetyPlaceType.HELPLINE ->
-                                    "Saaya support point"
-                            }
-                    )
+                    Marker(state = rememberMarkerState(position = place.location), title = place.name, snippet = when (place.type) { SafetyPlaceType.POLICE -> "Police assistance"; SafetyPlaceType.HOSPITAL -> "Medical assistance"; SafetyPlaceType.HELPLINE -> "Saaya support point" })
                 }
-
-                /*
-                 * USER CLUSTERS
-                 */
                 userClusters.forEach { cluster ->
-
-                    /*
-                     * Each cluster gets its own
-                     * approximate boundary.
-                     */
-                    Circle(
-                        center =
-                            cluster.location,
-
-                        radius = 45.0,
-
-                        fillColor =
-                            SaayaSuccessGreen.copy(
-                                alpha = 0.13f
-                            ),
-
-                        strokeColor =
-                            SaayaSuccessGreen.copy(
-                                alpha = 0.40f
-                            ),
-
-                        strokeWidth = 1.5f
-                    )
-
-                    Marker(
-                        state = rememberMarkerState(
-                            position =
-                                cluster.location
-                        ),
-
-                        title =
-                            "${cluster.userCount} Saaya users",
-
-                        snippet =
-                            "Approximate location only"
-                    )
+                    Circle(center = cluster.location, radius = 45.0, fillColor = SaayaSuccessGreen.copy(alpha = 0.13f), strokeColor = SaayaSuccessGreen.copy(alpha = 0.40f), strokeWidth = 1.5f)
+                    Marker(state = rememberMarkerState(position = cluster.location), title = "${cluster.userCount} Saaya users", snippet = "Approximate location only")
                 }
             }
 
             /*
-             * TOP BAR
+             * TOP BAR & RESOURCES LINK
              */
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(
-                        horizontal = 12.dp,
-                        vertical = 8.dp
-                    )
-            ) {
-
-                Surface(
-                    modifier =
-                        Modifier.fillMaxWidth(),
-
-                    shape =
-                        RoundedCornerShape(16.dp),
-
-                    color =
-                        SaayaWhite.copy(
-                            alpha = 0.96f
-                        ),
-
-                    shadowElevation = 5.dp
-                ) {
-
-                    Column(
-                        modifier =
-                            Modifier.padding(12.dp)
-                    ) {
-
-                        SaayaTopBar(
-                            onTrustedCircleClick =
-                                onTrustedCircleClick,
-
-                            onChatClick =
-                                onChatClick
-                        )
-
-                        Spacer(
-                            Modifier.height(8.dp)
-                        )
-
-                        Row(
-                            verticalAlignment =
-                                Alignment.CenterVertically
-                        ) {
-
-                            Surface(
-                                modifier =
-                                    Modifier.size(30.dp),
-
-                                shape =
-                                    CircleShape,
-
-                                color =
-                                    SaayaEmergencyRed.copy(
-                                        alpha = 0.10f
-                                    )
-                            ) {
-
-                                Box(
-                                    contentAlignment =
-                                        Alignment.Center
-                                ) {
-
-                                    Icon(
-                                        imageVector =
-                                            Icons.Outlined.LocationOn,
-
-                                        contentDescription =
-                                            null,
-
-                                        tint =
-                                            SaayaEmergencyRed,
-
-                                        modifier =
-                                            Modifier.size(17.dp)
-                                    )
+            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+                Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = SaayaWhite.copy(alpha = 0.96f), shadowElevation = 5.dp) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        SaayaTopBar(onTrustedCircleClick = onTrustedCircleClick, onChatClick = onChatClick)
+                        Spacer(Modifier.height(8.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Surface(modifier = Modifier.size(30.dp), shape = CircleShape, color = SaayaEmergencyRed.copy(alpha = 0.10f)) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(imageVector = Icons.Outlined.LocationOn, contentDescription = null, tint = SaayaEmergencyRed, modifier = Modifier.size(17.dp))
                                 }
                             }
-
-                            Spacer(
-                                Modifier.width(8.dp)
-                            )
-
-                            Column {
-
-                                Text(
-                                    text =
-                                        "SAAYA NETWORK",
-
-                                    fontSize = 12.sp,
-
-                                    fontWeight =
-                                        FontWeight.Bold,
-
-                                    color =
-                                        SaayaBlack
-                                )
-
-                                Text(
-                                    text =
-                                        "Faculty of Technology • 100 m zone",
-
-                                    fontSize = 9.sp,
-
-                                    color =
-                                        SaayaTextSecondary
-                                )
+                            Spacer(Modifier.width(8.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(text = "SAAYA NETWORK", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = SaayaBlack)
+                                Text(text = "Faculty of Technology • 100 m zone", fontSize = 9.sp, color = SaayaTextSecondary)
+                            }
+                            Surface(onClick = onResourcesClick, shape = RoundedCornerShape(10.dp), color = SaayaBlack) {
+                                Row(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Outlined.Gavel, null, tint = SaayaWhite, modifier = Modifier.size(12.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Legal", color = SaayaWhite, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                }
                             }
                         }
                     }
                 }
             }
 
-            /*
-             * OFFLINE HELPLINE DIRECTORY
-             *
-             * Upper-left, below the main header.
-             */
             if (showHelplines) {
-
-                OfflineHelplineCard(
-                    helplines =
-                        offlineHelplines,
-
-                    onClose = {
-                        showHelplines = false
-                    },
-
-                    modifier =
-                        Modifier
-                            .align(
-                                Alignment.TopStart
-                            )
-                            .padding(
-                                start = 12.dp,
-                                top = 116.dp
-                            )
-                )
+                OfflineHelplineCard(helplines = offlineHelplines, onClose = { showHelplines = false }, modifier = Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 128.dp))
             } else {
-
-                Surface(
-                    modifier =
-                        Modifier
-                            .align(
-                                Alignment.TopStart
-                            )
-                            .padding(
-                                start = 12.dp,
-                                top = 116.dp
-                            ),
-
-                    shape =
-                        RoundedCornerShape(12.dp),
-
-                    color =
-                        SaayaWhite,
-
-                    shadowElevation = 4.dp,
-
-                    onClick = {
-                        showHelplines = true
-                    }
-                ) {
-
-                    Row(
-                        modifier =
-                            Modifier.padding(
-                                horizontal = 11.dp,
-                                vertical = 9.dp
-                            ),
-
-                        verticalAlignment =
-                            Alignment.CenterVertically
-                    ) {
-
-                        Icon(
-                            imageVector =
-                                Icons.Outlined.Phone,
-
-                            contentDescription =
-                                null,
-
-                            tint =
-                                SaayaEmergencyRed,
-
-                            modifier =
-                                Modifier.size(17.dp)
-                        )
-
-                        Spacer(
-                            Modifier.width(6.dp)
-                        )
-
-                        Text(
-                            text =
-                                "Helplines",
-
-                            fontSize = 10.sp,
-
-                            fontWeight =
-                                FontWeight.SemiBold
-                        )
+                Surface(modifier = Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 128.dp), shape = RoundedCornerShape(12.dp), color = SaayaWhite, shadowElevation = 4.dp, onClick = { showHelplines = true }) {
+                    Row(modifier = Modifier.padding(horizontal = 11.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(imageVector = Icons.Outlined.Phone, contentDescription = null, tint = SaayaEmergencyRed, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(text = "Helplines", fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
 
-            /*
-             * 100M BOUNDARY LABEL
-             */
-            Surface(
-                modifier =
-                    Modifier
-                        .align(
-                            Alignment.TopEnd
-                        )
-                        .padding(
-                            end = 12.dp,
-                            top = 116.dp
-                        ),
-
-                shape =
-                    RoundedCornerShape(12.dp),
-
-                color =
-                    SaayaWhite.copy(
-                        alpha = 0.96f
-                    ),
-
-                shadowElevation = 4.dp
-            ) {
-
-                Row(
-                    modifier =
-                        Modifier.padding(
-                            horizontal = 10.dp,
-                            vertical = 8.dp
-                        ),
-
-                    verticalAlignment =
-                        Alignment.CenterVertically
-                ) {
-
-                    Box(
-                        modifier =
-                            Modifier
-                                .size(9.dp)
-                                .background(
-                                    SaayaEmergencyRed,
-                                    CircleShape
-                                )
-                    )
-
-                    Spacer(
-                        Modifier.width(6.dp)
-                    )
-
-                    Text(
-                        text =
-                            "100 m community zone",
-
-                        fontSize = 9.sp,
-
-                        color =
-                            SaayaTextSecondary,
-
-                        fontWeight =
-                            FontWeight.Medium
-                    )
+            Surface(modifier = Modifier.align(Alignment.TopEnd).padding(end = 12.dp, top = 128.dp), shape = RoundedCornerShape(12.dp), color = SaayaWhite.copy(alpha = 0.96f), shadowElevation = 4.dp) {
+                Row(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(modifier = Modifier.size(9.dp).background(SaayaEmergencyRed, CircleShape))
+                    Spacer(Modifier.width(6.dp))
+                    @Suppress("DEPRECATION")
+                    Text(text = "100 m community zone", fontSize = 9.sp, color = SaayaTextSecondary, fontWeight = FontWeight.Medium)
                 }
             }
 
-            /*
-             * BOTTOM COMMUNITY SUMMARY
-             */
-            Surface(
-                modifier =
-                    Modifier
-                        .align(
-                            Alignment.BottomCenter
-                        )
-                        .fillMaxWidth()
-                        .padding(12.dp),
-
-                shape =
-                    RoundedCornerShape(17.dp),
-
-                color =
-                    SaayaWhite,
-
-                shadowElevation = 7.dp
-            ) {
-
-                Row(
-                    modifier =
-                        Modifier.padding(14.dp),
-
-                    verticalAlignment =
-                        Alignment.CenterVertically
-                ) {
-
-                    Surface(
-                        modifier =
-                            Modifier.size(42.dp),
-
-                        shape =
-                            CircleShape,
-
-                        color =
-                            SaayaSuccessGreen.copy(
-                                alpha = 0.10f
-                            )
-                    ) {
-
-                        Box(
-                            contentAlignment =
-                                Alignment.Center
-                        ) {
-
-                            Icon(
-                                imageVector =
-                                    Icons.Outlined.People,
-
-                                contentDescription =
-                                    null,
-
-                                tint =
-                                    SaayaSuccessGreen,
-
-                                modifier =
-                                    Modifier.size(21.dp)
-                            )
+            Surface(modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(12.dp), shape = RoundedCornerShape(17.dp), color = SaayaWhite, shadowElevation = 7.dp) {
+                Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Surface(modifier = Modifier.size(42.dp), shape = CircleShape, color = SaayaSuccessGreen.copy(alpha = 0.10f)) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(imageVector = Icons.Outlined.People, contentDescription = null, tint = SaayaSuccessGreen, modifier = Modifier.size(21.dp))
                         }
                     }
-
-                    Spacer(
-                        Modifier.width(10.dp)
-                    )
-
-                    Column(
-                        modifier =
-                            Modifier.weight(1f)
-                    ) {
-
-                        Text(
-                            text =
-                                "${userClusters.sumOf { it.userCount }} Saaya users nearby",
-
-                            fontSize = 12.sp,
-
-                            fontWeight =
-                                FontWeight.SemiBold,
-
-                            color =
-                                SaayaBlack
-                        )
-
-                        Spacer(
-                            Modifier.height(2.dp)
-                        )
-
-                        Text(
-                            text =
-                                "Approximate locations • privacy protected",
-
-                            fontSize = 9.sp,
-
-                            color =
-                                SaayaTextSecondary
-                        )
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(text = "${userClusters.sumOf { it.userCount }} Saaya users nearby", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = SaayaBlack)
+                        Spacer(Modifier.height(2.dp))
+                        Text(text = "Approximate locations • privacy protected", fontSize = 9.sp, color = SaayaTextSecondary)
                     }
-
-                    Surface(
-                        shape =
-                            RoundedCornerShape(10.dp),
-
-                        color =
-                            SaayaSuccessGreen.copy(
-                                alpha = 0.10f
-                            )
-                    ) {
-
-                        Text(
-                            text =
-                                "CONNECTED",
-
-                            modifier =
-                                Modifier.padding(
-                                    horizontal = 9.dp,
-                                    vertical = 6.dp
-                                ),
-
-                            fontSize = 8.sp,
-
-                            fontWeight =
-                                FontWeight.Bold,
-
-                            color =
-                                SaayaSuccessGreen
-                        )
+                    Surface(shape = RoundedCornerShape(10.dp), color = SaayaSuccessGreen.copy(alpha = 0.10f)) {
+                        Text(text = "CONNECTED", modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp), fontSize = 8.sp, fontWeight = FontWeight.Bold, color = SaayaSuccessGreen)
                     }
                 }
             }
         }
     }
 
-    /*
-     * SOS ERROR
-     */
     sosError?.let { error ->
-
-        androidx.compose.material3.AlertDialog(
-
-            onDismissRequest = {
-                sosError = null
-            },
-
-            title = {
-                Text("SOS Error")
-            },
-
-            text = {
-                Text(error)
-            },
-
-            confirmButton = {
-
-                androidx.compose.material3.TextButton(
-                    onClick = {
-                        sosError = null
-                    }
-                ) {
-                    Text("OK")
-                }
-            }
-        )
+        androidx.compose.material3.AlertDialog(onDismissRequest = { sosError = null }, title = { Text("SOS Error") }, text = { Text(error) }, confirmButton = { androidx.compose.material3.TextButton(onClick = { sosError = null }) { Text("OK") } })
     }
 }
 
-
-/*
- * OFFLINE HELPLINE DIRECTORY
- */
 @Composable
-private fun OfflineHelplineCard(
-    helplines: List<OfflineHelpline>,
-    onClose: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-
-    Surface(
-        modifier = modifier.width(220.dp),
-
-        shape =
-            RoundedCornerShape(16.dp),
-
-        color =
-            SaayaWhite.copy(
-                alpha = 0.97f
-            ),
-
-        shadowElevation = 7.dp
-    ) {
-
-        Column(
-            modifier =
-                Modifier.padding(12.dp)
-        ) {
-
-            Row(
-                verticalAlignment =
-                    Alignment.CenterVertically
-            ) {
-
-                Surface(
-                    modifier =
-                        Modifier.size(30.dp),
-
-                    shape =
-                        CircleShape,
-
-                    color =
-                        SaayaEmergencyRed.copy(
-                            alpha = 0.10f
-                        )
-                ) {
-
-                    Box(
-                        contentAlignment =
-                            Alignment.Center
-                    ) {
-
-                        Icon(
-                            imageVector =
-                                Icons.Outlined.Call,
-
-                            contentDescription =
-                                null,
-
-                            tint =
-                                SaayaEmergencyRed,
-
-                            modifier =
-                                Modifier.size(16.dp)
-                        )
+private fun OfflineHelplineCard(helplines: List<OfflineHelpline>, onClose: () -> Unit, modifier: Modifier = Modifier) {
+    Surface(modifier = modifier.width(220.dp), shape = RoundedCornerShape(16.dp), color = SaayaWhite.copy(alpha = 0.97f), shadowElevation = 7.dp) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(modifier = Modifier.size(30.dp), shape = CircleShape, color = SaayaEmergencyRed.copy(alpha = 0.10f)) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(imageVector = Icons.Outlined.Call, contentDescription = null, tint = SaayaEmergencyRed, modifier = Modifier.size(16.dp))
                     }
                 }
-
-                Spacer(
-                    Modifier.width(8.dp)
-                )
-
-                Column(
-                    modifier =
-                        Modifier.weight(1f)
-                ) {
-
-                    Text(
-                        text =
-                            "Emergency directory",
-
-                        fontSize = 11.sp,
-
-                        fontWeight =
-                            FontWeight.Bold,
-
-                        color =
-                            SaayaBlack
-                    )
-
-                    Text(
-                        text =
-                            "Available offline",
-
-                        fontSize = 8.sp,
-
-                        color =
-                            SaayaSuccessGreen
-                    )
+                Spacer(Modifier.width(8.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(text = "Emergency directory", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = SaayaBlack)
+                    Text(text = "Available offline", fontSize = 8.sp, color = SaayaSuccessGreen)
                 }
-
-                IconButton(
-                    onClick = onClose,
-                    modifier =
-                        Modifier.size(25.dp)
-                ) {
-
-                    Icon(
-                        imageVector =
-                            Icons.Outlined.Close,
-
-                        contentDescription =
-                            "Close",
-
-                        tint =
-                            SaayaTextSecondary,
-
-                        modifier =
-                            Modifier.size(15.dp)
-                    )
+                IconButton(onClick = onClose, modifier = Modifier.size(25.dp)) {
+                    Icon(imageVector = Icons.Outlined.Close, contentDescription = "Close", tint = SaayaTextSecondary, modifier = Modifier.size(15.dp))
                 }
             }
-
-            Spacer(
-                Modifier.height(8.dp)
-            )
-
+            Spacer(Modifier.height(8.dp))
             helplines.forEach { helpline ->
-
-                HelplineRow(
-                    helpline = helpline
-                )
-
-                Spacer(
-                    Modifier.height(6.dp)
-                )
+                HelplineRow(helpline = helpline)
+                Spacer(Modifier.height(6.dp))
             }
         }
     }
 }
-
 
 @Composable
-private fun HelplineRow(
-    helpline: OfflineHelpline
-) {
-
-    Surface(
-        modifier =
-            Modifier.fillMaxWidth(),
-
-        shape =
-            RoundedCornerShape(10.dp),
-
-        color =
-            SaayaSurface
-    ) {
-
-        Row(
-            modifier =
-                Modifier.padding(9.dp),
-
-            verticalAlignment =
-                Alignment.CenterVertically
-        ) {
-
-            Column(
-                modifier =
-                    Modifier.weight(1f)
-            ) {
-
-                Text(
-                    text =
-                        helpline.name,
-
-                    fontSize = 9.sp,
-
-                    fontWeight =
-                        FontWeight.SemiBold,
-
-                    color =
-                        SaayaBlack
-                )
-
-                Text(
-                    text =
-                        helpline.description,
-
-                    fontSize = 7.sp,
-
-                    color =
-                        SaayaTextSecondary
-                )
+private fun HelplineRow(helpline: OfflineHelpline) {
+    Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp), color = SaayaSurface) {
+        Row(modifier = Modifier.padding(9.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(text = helpline.name, fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = SaayaBlack)
+                Text(text = helpline.description, fontSize = 7.sp, color = SaayaTextSecondary)
             }
-
-            Surface(
-                shape =
-                    RoundedCornerShape(7.dp),
-
-                color =
-                    SaayaEmergencyRed.copy(
-                        alpha = 0.09f
-                    )
-            ) {
-
-                Text(
-                    text =
-                        helpline.number,
-
-                    modifier =
-                        Modifier.padding(
-                            horizontal = 7.dp,
-                            vertical = 5.dp
-                        ),
-
-                    fontSize = 9.sp,
-
-                    fontWeight =
-                        FontWeight.Bold,
-
-                    color =
-                        SaayaEmergencyRed
-                )
+            Surface(shape = RoundedCornerShape(7.dp), color = SaayaEmergencyRed.copy(alpha = 0.09f)) {
+                Text(text = helpline.number, modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp), fontSize = 9.sp, fontWeight = FontWeight.Bold, color = SaayaEmergencyRed)
             }
         }
     }
 }
-
 
 @SuppressLint("MissingPermission")
-private fun getCurrentLocation(
-    context: Context,
-    onLocation: (Location) -> Unit
-) {
-
-    val client: FusedLocationProviderClient =
-        LocationServices
-            .getFusedLocationProviderClient(
-                context
-            )
-
-    client.lastLocation
-        .addOnSuccessListener { location ->
-
-            if (location != null) {
-                onLocation(location)
-            }
-        }
+private fun getCurrentLocation(context: Context, onLocation: (Location) -> Unit) {
+    val client: FusedLocationProviderClient = LocationServices.getFusedLocationProviderClient(context)
+    client.lastLocation.addOnSuccessListener { location ->
+        if (location != null) { onLocation(location) }
+    }
 }

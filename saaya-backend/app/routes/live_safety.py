@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import BaseModel, ConfigDict
 
@@ -31,11 +31,23 @@ def active_live_incidents(user: CurrentUser, response: Response, database=Depend
 
 
 @router.get("/incidents/{id}/live")
-def live_status(id: str, user: CurrentUser, request: Request, response: Response, database=Depends(get_database)):
+def live_status(id: str, user: CurrentUser, request: Request, response: Response,
+                verify_session: bool = Query(default=False, alias="verifySession"), database=Depends(get_database)):
     response.headers["Cache-Control"] = "no-store"
     incident = authorized_live_incident(database, id, str(user["_id"]))
     service = request.app.state.live_safety
-    return {"incidentId": id, "active": incident["status"] == "ACTIVE", "readiness": service.status,
+    session = database["livekit_sessions"].find_one({"incidentId": incident["_id"], "status": "OPEN"})
+    session_active = incident["status"] == "ACTIVE" and session is not None and service.status == "configured"
+    if verify_session and session_active:
+        try:
+            service.existing_room(database, incident)
+        except HTTPException as error:
+            if error.status_code != 409:
+                raise
+            session_active = False
+    return {"incidentId": id, "active": incident["status"] == "ACTIVE",
+            "sessionActive": session_active,
+            "readiness": service.status,
             "role": "publisher" if incident["ownerId"] == str(user["_id"]) else "viewer"}
 
 
@@ -57,3 +69,13 @@ def enable_viewer_audio(id: str, user: CurrentUser, request: Request, response: 
     incident = authorized_live_incident(database, id, str(user["_id"]))
     request.app.state.live_safety.enable_viewer_audio(
         database, incident, str(user["_id"]), hash_session_token(credentials.credentials))
+
+
+@router.post("/incidents/{id}/live/rejoin")
+def rejoin_live(id: str, user: CurrentUser, request: Request, response: Response,
+                credentials: Annotated[HTTPAuthorizationCredentials, Depends(bearer)],
+                database=Depends(get_database), body: JoinRequest | None = None):
+    response.headers["Cache-Control"] = "no-store"
+    incident = authorized_live_incident(database, id, str(user["_id"]))
+    return request.app.state.live_safety.join(database, incident, str(user["_id"]),
+        hash_session_token(credentials.credentials), existing_only=True)

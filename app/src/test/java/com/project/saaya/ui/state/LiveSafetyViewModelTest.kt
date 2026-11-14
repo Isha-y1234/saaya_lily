@@ -165,9 +165,34 @@ class LiveSafetyViewModelTest {
         model.leave()
     }
 
+    @Test fun historyRejoinRequiresOpenSessionAndNeverUsesNormalJoin() = runTest(dispatcher) {
+        api.sessionActive = false
+        model.join(id, false, rejoinOnly = true)
+        runCurrent()
+        assertTrue(model.uiState.value.ended)
+        assertEquals(0, api.rejoins)
+        assertEquals(0, api.joins)
+        api.sessionActive = true
+        model.join(id, false, rejoinOnly = true)
+        runCurrent()
+        assertTrue(model.uiState.value.joined)
+        assertEquals(1, api.rejoins)
+        assertEquals(0, api.joins)
+        assertFalse(media.publishingVideo)
+        assertFalse(media.publishingAudio)
+        api.sessionActive = false
+        advanceTimeBy(5001)
+        runCurrent()
+        assertTrue(model.uiState.value.ended)
+        assertTrue(media.disconnected)
+        model.leave()
+    }
+
     private class FakeApi : LiveSafetyApiService {
         var role = "viewer"
         var active = true
+        var sessionActive = true
+        var rejoins = 0
         var joins = 0
         var audioUpdates = 0
         var denied = false
@@ -177,9 +202,13 @@ class LiveSafetyViewModelTest {
             return Response.success(Unit)
         }
         override suspend fun activeIncidents() = Response.success(IncidentsResponse(emptyList()))
-        override suspend fun status(incidentId: String): Response<LiveSafetyStatus> =
+        override suspend fun status(incidentId: String, verifySession: Boolean): Response<LiveSafetyStatus> =
             if (denied) Response.error(404, "Unavailable".toResponseBody())
-            else Response.success(LiveSafetyStatus(responseId, active, "configured", role))
+            else Response.success(LiveSafetyStatus(responseId, active, "configured", role, sessionActive))
+        override suspend fun rejoin(incidentId: String): Response<LiveSafetyJoin> {
+            rejoins++
+            return Response.success(LiveSafetyJoin(responseId, "wss://test-only.livekit.cloud", "test-media-token", role, 120))
+        }
         override suspend fun join(incidentId: String): Response<LiveSafetyJoin> {
             joins++
             return Response.success(LiveSafetyJoin(responseId, "wss://test-only.livekit.cloud", "test-media-token", role, 120))

@@ -113,8 +113,25 @@ class LiveSafetyService:
             {"_id": incident["_id"], "status": "ACTIVE"}, {"$set": {"livekitRoomName": session["roomName"]}})
         return session
 
-    def join(self, database, incident, user_id, session_hash):
-        room = self.ensure_room(database, incident)
+    def existing_room(self, database, incident):
+        self.require_enabled()
+        room = database["livekit_sessions"].find_one({"incidentId": incident["_id"], "status": "OPEN"})
+        if incident["status"] != "ACTIVE" or room is None:
+            raise HTTPException(409, "This live safety session is no longer active")
+        async def exists():
+            async with self._client() as client:
+                rooms = await client.room.list_rooms(api.ListRoomsRequest(names=[room["roomName"]]))
+                return any(item.name == room["roomName"] for item in rooms.rooms)
+        try:
+            active = asyncio.run(exists())
+        except Exception:
+            raise HTTPException(503, "Could not verify live session. Please retry.") from None
+        if not active:
+            raise HTTPException(409, "This live safety session is no longer active")
+        return room
+
+    def join(self, database, incident, user_id, session_hash, existing_only=False):
+        room = self.existing_room(database, incident) if existing_only else self.ensure_room(database, incident)
         publisher = incident["ownerId"] == user_id
         identity = hashlib.sha256((str(incident["_id"]) + ":" + session_hash).encode()).hexdigest()
         # Record every issued identity before signing, including clients that never connect.
@@ -125,7 +142,8 @@ class LiveSafetyService:
         current = database["incidents"].find_one({"_id": incident["_id"], "status": "ACTIVE"})
         session = database["auth_sessions"].find_one({"tokenHash": session_hash, "userId": ObjectId(user_id),
                                                      "expiresAt": {"$gt": datetime.now(timezone.utc)}})
-        if current is None or session is None or not may_join_live(database, current, user_id):
+        live_session = database["livekit_sessions"].find_one({"incidentId": incident["_id"], "status": "OPEN"})
+        if current is None or session is None or live_session is None or not may_join_live(database, current, user_id):
             self.reconcile(database)
             raise HTTPException(409, "Live safety access is no longer available")
         token = (api.AccessToken(self.settings.livekit_api_key, self.settings.livekit_api_secret)
