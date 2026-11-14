@@ -1,43 +1,24 @@
 package com.project.saaya.ui.screens
 
 import android.Manifest
-import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
-import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.CallEnd
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -47,15 +28,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.viewmodel.compose.viewModel
-import com.project.saaya.data.repository.LiveSafetyRepository
 import com.project.saaya.live.LiveKitMediaClient
-import com.project.saaya.ui.state.LiveSafetyViewModel
+import com.project.saaya.ui.sos.LocalLiveSafetyViewModel
 import com.project.saaya.ui.theme.SaayaEmergencyRed
 import com.project.saaya.ui.theme.SaayaWhite
 import io.livekit.android.renderer.SurfaceViewRenderer
@@ -63,51 +37,38 @@ import io.livekit.android.room.Room
 import io.livekit.android.room.track.VideoTrack
 
 @Composable
-fun LiveSafetyScreen(incidentId: String, repository: LiveSafetyRepository, onBack: () -> Unit,
-                     onEndIncident: () -> Unit, onChat: () -> Unit = {}, onEvidence: () -> Unit = {}) {
+fun LiveSafetyScreen(
+    incidentId: String,
+    userId: String,
+    onBack: () -> Unit,
+    onEndIncident: () -> Unit,
+    onEvidence: () -> Unit = {}
+) {
     val context = LocalContext.current
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val factory = remember(repository) {
-        object : ViewModelProvider.Factory {
-            override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                require(modelClass == LiveSafetyViewModel::class.java)
-                @Suppress("UNCHECKED_CAST")
-                return LiveSafetyViewModel(repository, LiveKitMediaClient(context.applicationContext)) as T
-            }
-        }
-    }
-    val model: LiveSafetyViewModel = viewModel(key = "live:$incidentId", factory = factory)
+    val model = requireNotNull(LocalLiveSafetyViewModel.current)
+
     val state by model.uiState.collectAsState()
     val media = model.media as LiveKitMediaClient
     val room by media.room.collectAsState()
     val video by media.video.collectAsState()
     val connection by media.connection.collectAsState()
+
     var wantsJoin by rememberSaveable(incidentId) { mutableStateOf(true) }
-    var foreground by remember { mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) }
+    var showChat by rememberSaveable { mutableStateOf(false) }
+
     var permissionVersion by remember { mutableStateOf(0) }
-    
+
     fun permissionsGranted() = listOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO).all {
         ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
     }
-    
+
     val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         permissionVersion++
     }
-    
-    DisposableEffect(lifecycle, model) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_START) { foreground = true; permissionVersion++ }
-            if (event == Lifecycle.Event.ON_STOP) { foreground = false; model.leave() }
-        }
-        lifecycle.addObserver(observer)
-        onDispose { lifecycle.removeObserver(observer); model.leave() }
-    }
-    
-    LaunchedEffect(foreground, wantsJoin, permissionVersion, incidentId) {
-        if (foreground && wantsJoin) {
+
+    LaunchedEffect(wantsJoin, permissionVersion, incidentId) {
+        if (wantsJoin) {
             model.join(incidentId, permissionsGranted())
-        } else {
-            model.leave()
         }
     }
 
@@ -156,57 +117,110 @@ fun LiveSafetyScreen(incidentId: String, repository: LiveSafetyRepository, onBac
                         Text(" LIVE SOS ", color = SaayaWhite, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 }
-                
+
                 Text(connection, color = SaayaWhite.copy(alpha = 0.7f), fontSize = 12.sp)
+
+                IconButton(onClick = onBack) {
+                    Icon(Icons.Default.Close, "Close", tint = SaayaWhite)
+                }
             }
 
             Spacer(Modifier.weight(1f))
 
-            // Bottom Controls
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Color.Black.copy(alpha = 0.4f))
-                    .padding(vertical = 32.dp, horizontal = 24.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(
-                    onClick = onChat,
-                    colors = IconButtonDefaults.iconButtonColors(containerColor = SaayaWhite.copy(alpha = 0.2f))
+            // Bottom Controls (Visible only when chat is hidden)
+            if (!showChat) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color.Black.copy(alpha = 0.4f))
+                        .padding(vertical = 32.dp, horizontal = 24.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.Chat, "Chat", tint = SaayaWhite)
-                }
-
-                IconButton(
-                    onClick = {
-                        if (state.role == "publisher") onEndIncident()
-                        model.leave()
-                        onBack()
-                    },
-                    modifier = Modifier.size(72.dp),
-                    colors = IconButtonDefaults.iconButtonColors(containerColor = SaayaEmergencyRed)
-                ) {
-                    Icon(Icons.Default.CallEnd, "End Call", tint = SaayaWhite, modifier = Modifier.size(32.dp))
-                }
-
-                if (state.role == "publisher") {
                     IconButton(
-                        onClick = onEvidence,
+                        onClick = { showChat = true },
                         colors = IconButtonDefaults.iconButtonColors(containerColor = SaayaWhite.copy(alpha = 0.2f))
                     ) {
-                        Icon(Icons.Default.Warning, "Evidence", tint = SaayaWhite)
+                        Icon(Icons.AutoMirrored.Filled.Chat, "Chat", tint = SaayaWhite)
+                    }
+
+                    IconButton(
+                        onClick = {
+                            if (state.role == "publisher") onEndIncident()
+                            model.leave()
+                            onBack()
+                        },
+                        modifier = Modifier.size(72.dp),
+                        colors = IconButtonDefaults.iconButtonColors(containerColor = SaayaEmergencyRed)
+                    ) {
+                        Icon(Icons.Default.CallEnd, "End Call", tint = SaayaWhite, modifier = Modifier.size(32.dp))
+                    }
+
+                    if (state.role == "publisher") {
+                        IconButton(
+                            onClick = onEvidence,
+                            colors = IconButtonDefaults.iconButtonColors(containerColor = SaayaWhite.copy(alpha = 0.2f))
+                        ) {
+                            Icon(Icons.Default.Warning, "Evidence", tint = SaayaWhite)
+                        }
                     }
                 }
             }
         }
-        
+
+        // Expandable Chat Panel
+        AnimatedVisibility(
+            visible = showChat,
+            enter = slideInVertically(initialOffsetY = { it }),
+            exit = slideOutVertically(targetOffsetY = { it }),
+            modifier = Modifier.align(Alignment.BottomCenter)
+        ) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight(0.6f),
+                shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+                color = MaterialTheme.colorScheme.surface
+            ) {
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Incident Chat", fontWeight = FontWeight.Bold)
+                        IconButton(onClick = { showChat = false }) {
+                            Icon(Icons.Default.Close, "Hide Chat")
+                        }
+                    }
+                    HorizontalDivider()
+                    IncidentChatContent(
+                        messages = state.chatMessages,
+                        status = state.chatStatus,
+                        error = state.chatError,
+                        connected = state.chatConnected,
+                        denied = state.chatDenied,
+                        readOnly = state.chatReadOnly,
+                        sending = state.isSending,
+                        hasOlder = state.hasOlderMessages,
+                        olderLoading = state.olderMessagesLoading,
+                        draft = state.chatDraft,
+                        onDraftChange = { model.setDraft(it) },
+                        onSend = { model.sendMessage() },
+                        onLoadOlder = { model.loadOlderMessages(incidentId) },
+                        userId = userId,
+                        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)
+                    )
+                }
+            }
+        }
+
         // Permission check overlay
         if (!state.loading && !state.joined && !state.ended && state.role == "publisher" && !permissionsGranted()) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.8f)), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
                     Text("Permissions Required", color = SaayaWhite, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                    Text("Saaya needs camera and microphone access for emergency calls.", 
+                    Text("Saaya needs camera and microphone access for emergency calls.",
                         color = SaayaWhite.copy(alpha = 0.8f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                     TextButton(onClick = {
                         permissions.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO))

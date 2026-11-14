@@ -4,6 +4,7 @@ import com.project.saaya.data.model.IncidentsResponse
 import com.project.saaya.data.remote.LiveSafetyApiService
 import com.project.saaya.data.remote.LiveSafetyJoin
 import com.project.saaya.data.remote.LiveSafetyStatus
+import com.project.saaya.data.repository.IncidentChatRepository
 import com.project.saaya.data.repository.LiveSafetyRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -14,6 +15,8 @@ import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
 import retrofit2.Response
+import retrofit2.Retrofit
+import retrofit2.converter.gson.GsonConverterFactory
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class LiveSafetyViewModelTest {
@@ -25,15 +28,24 @@ class LiveSafetyViewModelTest {
 
     @Before fun setup() {
         Dispatchers.setMain(dispatcher)
-        model = LiveSafetyViewModel(LiveSafetyRepository(api), media)
+        val retrofit = Retrofit.Builder()
+            .baseUrl("https://test.saaya.com/")
+            .addConverterFactory(GsonConverterFactory.create())
+            .build()
+        model = LiveSafetyViewModel(
+            LiveSafetyRepository(api),
+            IncidentChatRepository(retrofit),
+            media
+        )
     }
     @After fun cleanup() { model.leave(); Dispatchers.resetMain() }
 
     @Test fun viewerSubscribesWithoutCameraOrMicrophonePermission() = runTest(dispatcher) {
-        model.join(id, publishingPermission = false)
+        model.join(id, publishingPermission = true)
         runCurrent()
         assertTrue(model.uiState.value.joined)
-        assertFalse(media.publishing)
+        assertFalse(media.publishingVideo)
+        assertTrue(media.publishingAudio)
         assertEquals(1, api.joins)
         model.leave()
         assertFalse(model.uiState.value.joined)
@@ -47,21 +59,24 @@ class LiveSafetyViewModelTest {
         assertEquals(0, api.joins)
         assertFalse(model.uiState.value.joined)
         assertNotNull(model.uiState.value.error)
+
         model.join(id, publishingPermission = true)
         runCurrent()
-        assertTrue(media.publishing)
+        assertTrue(media.publishingVideo)
+        assertTrue(media.publishingAudio)
         assertTrue(model.uiState.value.joined)
         model.leave()
     }
 
     @Test fun endedIncidentCannotJoinAndEndingDisconnectsAnExistingViewer() = runTest(dispatcher) {
         api.active = false
-        model.join(id, false)
+        model.join(id, true)
         runCurrent()
         assertTrue(model.uiState.value.ended)
         assertEquals(0, api.joins)
+
         api.active = true
-        model.join(id, false)
+        model.join(id, true)
         runCurrent()
         api.active = false
         advanceTimeBy(5001)
@@ -71,7 +86,7 @@ class LiveSafetyViewModelTest {
     }
 
     @Test fun lostAuthorizationFailsClosedWithoutLeakingToken() = runTest(dispatcher) {
-        model.join(id, false)
+        model.join(id, true)
         runCurrent()
         api.denied = true
         advanceTimeBy(5001)
@@ -83,12 +98,12 @@ class LiveSafetyViewModelTest {
 
     @Test fun mediaFailureIsRecoverableAndDoesNotExposeSdkError() = runTest(dispatcher) {
         media.fail = true
-        model.join(id, false)
+        model.join(id, true)
         runCurrent()
         assertFalse(model.uiState.value.joined)
         assertFalse(model.uiState.value.error.orEmpty().contains("test-media-token"))
         media.fail = false
-        model.join(id, false)
+        model.join(id, true)
         runCurrent()
         assertTrue(model.uiState.value.joined)
         model.leave()
@@ -96,7 +111,7 @@ class LiveSafetyViewModelTest {
 
     @Test fun mismatchedIncidentCannotSupplyConnectionCredentials() = runTest(dispatcher) {
         api.responseId = "different-incident"
-        model.join(id, false)
+        model.join(id, true)
         runCurrent()
         assertEquals(0, api.joins)
         assertFalse(model.uiState.value.joined)
@@ -118,12 +133,14 @@ class LiveSafetyViewModelTest {
         }
     }
     private class FakeMedia : SafetyMedia {
-        var publishing = false
+        var publishingVideo = false
+        var publishingAudio = false
         var disconnected = false
         var fail = false
-        override suspend fun connect(url: String, token: String, publish: Boolean) {
+        override suspend fun connect(url: String, token: String, video: Boolean, audio: Boolean) {
             if (fail) error("test-media-token")
-            publishing = publish
+            publishingVideo = video
+            publishingAudio = audio
             disconnected = false
         }
         override fun disconnect() { disconnected = true }

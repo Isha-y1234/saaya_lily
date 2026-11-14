@@ -26,13 +26,19 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Modifier
 import com.project.saaya.ui.state.IncidentViewModel
+import com.project.saaya.ui.state.LiveSafetyViewModel
 
 val LocalIncidentViewModel = staticCompositionLocalOf<IncidentViewModel?> { null }
+val LocalLiveSafetyViewModel = staticCompositionLocalOf<LiveSafetyViewModel?> { null }
 
 /** One authenticated SOS host serves every existing SOS button and survives screen navigation. */
 @Composable
-fun IncidentSosHost(viewModel: IncidentViewModel, onLiveSafetyRequested: (String) -> Unit = {},
-                    content: @Composable () -> Unit) {
+fun IncidentSosHost(
+    viewModel: IncidentViewModel,
+    liveSafetyViewModel: LiveSafetyViewModel,
+    onLiveSafetyRequested: (String) -> Unit = {},
+    content: @Composable () -> Unit
+) {
     val state by viewModel.uiState.collectAsState()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var pendingLiveIncident by rememberSaveable { mutableStateOf<String?>(null) }
@@ -60,7 +66,6 @@ fun IncidentSosHost(viewModel: IncidentViewModel, onLiveSafetyRequested: (String
     LaunchedEffect(state.pendingCallNumber) {
         if (state.pendingCallNumber != null) {
             val incidentId = state.activeIncident?.id
-            // Consume the pending call state as we are transitioning to in-app emergency mode.
             viewModel.consumeCall()
             if (incidentId != null) {
                 openLive(incidentId)
@@ -68,7 +73,10 @@ fun IncidentSosHost(viewModel: IncidentViewModel, onLiveSafetyRequested: (String
         }
     }
 
-    CompositionLocalProvider(LocalIncidentViewModel provides viewModel) { content() }
+    CompositionLocalProvider(
+        LocalIncidentViewModel provides viewModel,
+        LocalLiveSafetyViewModel provides liveSafetyViewModel
+    ) { content() }
 
     if (state.isLoading && !state.isRefreshing) {
         AlertDialog(

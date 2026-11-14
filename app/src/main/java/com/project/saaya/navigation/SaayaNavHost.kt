@@ -39,6 +39,11 @@ import com.project.saaya.notifications.SosNotificationPayload
 import com.project.saaya.data.remote.NotificationApiService
 import com.project.saaya.data.remote.LiveSafetyApiService
 import com.project.saaya.data.repository.LiveSafetyRepository
+import com.project.saaya.ui.state.LiveSafetyViewModel
+import com.project.saaya.live.LiveKitMediaClient
+import com.project.saaya.data.repository.IncidentChatRepository
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 
 private object Routes {
     const val Community = "onboarding/community"
@@ -107,8 +112,6 @@ fun SaayaNavHost(
         return
     }
     // Drop the previous account's navigation and ViewModels on sign-out/account switch.
-    // Discard older saved back stacks that may contain the retired notification_settings route.
-    // Notification tap targets remain independently restored by MainActivity.
     key(user.id, "profile-safety-settings-v1") {
         val navController = rememberNavController()
         FcmRegistrationEffect(user.id, currentProfile.onboardingComplete)
@@ -177,7 +180,29 @@ fun SaayaNavHost(
         val incidentViewModel: IncidentViewModel = viewModel(
             key = "incidents:${user.id}", factory = incidentFactory
         )
-        IncidentSosHost(incidentViewModel, onLiveSafetyRequested = {
+
+        val liveSafetyRepository = remember(authViewModel.retrofit) {
+            LiveSafetyRepository(authViewModel.retrofit.create(LiveSafetyApiService::class.java))
+        }
+        val context = LocalContext.current
+        val liveSafetyFactory = remember(liveSafetyRepository) {
+            object : ViewModelProvider.Factory {
+                override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                    require(modelClass == LiveSafetyViewModel::class.java)
+                    @Suppress("UNCHECKED_CAST")
+                    return LiveSafetyViewModel(
+                        liveSafetyRepository,
+                        IncidentChatRepository(authViewModel.retrofit),
+                        LiveKitMediaClient(context.applicationContext)
+                    ) as T
+                }
+            }
+        }
+        val liveSafetyViewModel: LiveSafetyViewModel = viewModel(
+            key = "live-safety-global:${user.id}", factory = liveSafetyFactory
+        )
+
+        IncidentSosHost(incidentViewModel, liveSafetyViewModel, onLiveSafetyRequested = {
             navController.navigate("live_safety/$it") { launchSingleTop = true }
         }) {
         NavHost(
@@ -220,7 +245,14 @@ fun SaayaNavHost(
                     onActivityClick = { navController.navigate(Routes.Activity) { launchSingleTop = true } },
                     onProfileClick = { navController.navigate(Routes.Profile) { launchSingleTop = true } },
                     onChatClick = { navController.navigate(Routes.Chat) },
-                    onIncidentChatClick = { navController.navigate("incident_chat/$it") },
+                    onIncidentChatClick = { incidentId ->
+                        val incident = incidentViewModel.uiState.value.activeIncident
+                        if (incident?.id == incidentId) {
+                            navController.navigate("live_safety/$incidentId") { launchSingleTop = true }
+                        } else {
+                            navController.navigate("incident_chat/$incidentId")
+                        }
+                    },
                     onEvidenceClick = { navController.navigate("evidence/$it") },
                     onReportsClick = { navController.navigate("reports/$it") },
                     onResourcesClick = { navController.navigate("support_resources") },
@@ -330,12 +362,15 @@ fun SaayaNavHost(
                 )
             }
             composable(Routes.IncidentAlert, arguments = listOf(navArgument("incidentId") { type = NavType.StringType })) { entry ->
-                IncidentAlertScreen(entry.arguments?.getString("incidentId").orEmpty(), notificationApi,
+                val incidentId = entry.arguments?.getString("incidentId").orEmpty()
+                IncidentAlertScreen(incidentId, notificationApi,
                     onBack = { navController.popBackStack() },
-                    onEvidence = { navController.navigate("evidence/${entry.arguments?.getString("incidentId")}") },
-                    onReports = { navController.navigate("reports/${entry.arguments?.getString("incidentId")}") },
-                    onChat = { navController.navigate("incident_chat/${entry.arguments?.getString("incidentId")}") },
-                    onWatchLive = { navController.navigate("live_safety/${entry.arguments?.getString("incidentId")}") })
+                    onEvidence = { navController.navigate("evidence/$incidentId") },
+                    onReports = { navController.navigate("reports/$incidentId") },
+                    onChat = {
+                        navController.navigate("live_safety/$incidentId") { launchSingleTop = true }
+                    },
+                    onWatchLive = { navController.navigate("live_safety/$incidentId") { launchSingleTop = true } })
             }
             composable("incident_chat/{incidentId}", arguments = listOf(navArgument("incidentId") { type = NavType.StringType })) { entry ->
                 val id = entry.arguments?.getString("incidentId").orEmpty()
@@ -361,19 +396,16 @@ fun SaayaNavHost(
             }
             composable(Routes.LiveSafety, arguments = listOf(navArgument("incidentId") { type = NavType.StringType })) { entry ->
                 val id = entry.arguments?.getString("incidentId").orEmpty()
-                val liveRepository = remember(authViewModel.retrofit) {
-                    LiveSafetyRepository(authViewModel.retrofit.create(LiveSafetyApiService::class.java))
-                }
-                LiveSafetyScreen(id, liveRepository, onBack = { navController.popBackStack() },
-                    onChat = { navController.navigate("incident_chat/$id") },
+                LiveSafetyScreen(
+                    incidentId = id,
+                    userId = user.id,
+                    onBack = { navController.popBackStack() },
                     onEvidence = { navController.navigate("evidence/$id") },
-                    onEndIncident = { incidentViewModel.endIncident(id) })
+                    onEndIncident = { incidentViewModel.endIncident(id) }
+                )
             }
             composable(Routes.LiveSafetyList) {
-                val liveRepository = remember(authViewModel.retrofit) {
-                    LiveSafetyRepository(authViewModel.retrofit.create(LiveSafetyApiService::class.java))
-                }
-                LiveSafetyListScreen(liveRepository, onBack = { navController.popBackStack() },
+                LiveSafetyListScreen(liveSafetyRepository, onBack = { navController.popBackStack() },
                     onOpen = { navController.navigate("live_safety/$it") })
             }
         }
