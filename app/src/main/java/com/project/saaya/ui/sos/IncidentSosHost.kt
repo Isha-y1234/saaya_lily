@@ -34,12 +34,11 @@ val LocalIncidentViewModel = staticCompositionLocalOf<IncidentViewModel?> { null
 fun IncidentSosHost(viewModel: IncidentViewModel, onLiveSafetyRequested: (String) -> Unit = {},
                     content: @Composable () -> Unit) {
     val state by viewModel.uiState.collectAsState()
-    var callError by remember { mutableStateOf<String?>(null) }
-    val call = rememberEmergencyCallAction(state.pendingCallNumber.orEmpty()) { callError = it }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var pendingLiveIncident by rememberSaveable { mutableStateOf<String?>(null) }
     val currentIncident by rememberUpdatedState(state.activeIncident)
     val openLive by rememberUpdatedState(onLiveSafetyRequested)
+    
     DisposableEffect(lifecycle, viewModel) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -55,14 +54,17 @@ fun IncidentSosHost(viewModel: IncidentViewModel, onLiveSafetyRequested: (String
     DisposableEffect(viewModel) {
         onDispose { viewModel.clearSessionState() }
     }
+    
     LaunchedEffect(viewModel) { viewModel.refresh() }
+    
     LaunchedEffect(state.pendingCallNumber) {
         if (state.pendingCallNumber != null) {
-            // Offer live publishing after the cellular call/dialler returns, never delay it.
-            pendingLiveIncident = state.activeIncident?.id
-            // Consume before launching the call so recomposition cannot dial a second time.
+            val incidentId = state.activeIncident?.id
+            // Consume the pending call state as we are transitioning to in-app emergency mode.
             viewModel.consumeCall()
-            call()
+            if (incidentId != null) {
+                openLive(incidentId)
+            }
         }
     }
 
@@ -80,25 +82,26 @@ fun IncidentSosHost(viewModel: IncidentViewModel, onLiveSafetyRequested: (String
                 }
             },
             confirmButton = {},
-            dismissButton = if (state.isStartingSos && state.fallbackCallNumber != null) ({
-                TextButton(onClick = {
-                    // An emergency call remains available even during a slow/cold Render startup.
-                    viewModel.callAnyway()
-                }) { Text("Call contact now") }
-            }) else null
+            dismissButton = null
         )
     }
-    val error = callError ?: state.error
+    
+    val error = state.error
     if (error != null && !state.isLoading) {
         AlertDialog(
-            onDismissRequest = { callError = null; viewModel.dismissError() },
+            onDismissRequest = { viewModel.dismissError() },
             title = { Text("SOS") },
             text = { Text(error) },
             confirmButton = {
-                TextButton(onClick = { callError = null; viewModel.dismissError() }) { Text("OK") }
+                TextButton(onClick = { viewModel.dismissError() }) { Text("OK") }
             },
             dismissButton = if (state.fallbackCallNumber != null) ({
-                TextButton(onClick = { viewModel.callAnyway() }) { Text("Call contact anyway") }
+                val context = androidx.compose.ui.platform.LocalContext.current
+                val callAction = rememberEmergencyCallAction(state.fallbackCallNumber.orEmpty()) { _ -> }
+                TextButton(onClick = { 
+                    viewModel.dismissError()
+                    callAction()
+                }) { Text("Call contact via Phone") }
             }) else null
         )
     }

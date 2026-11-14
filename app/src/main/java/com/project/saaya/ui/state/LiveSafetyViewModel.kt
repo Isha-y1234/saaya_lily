@@ -13,7 +13,7 @@ import kotlinx.coroutines.launch
 import retrofit2.HttpException
 
 interface SafetyMedia {
-    suspend fun connect(url: String, token: String, publish: Boolean)
+    suspend fun connect(url: String, token: String, video: Boolean, audio: Boolean)
     fun disconnect()
     fun release()
 }
@@ -35,17 +35,18 @@ class LiveSafetyViewModel(private val repository: LiveSafetyRepository, val medi
                 val status = repository.status(incidentId)
                 if (!status.active) { state.value = LiveSafetyState(ended = true); return@launch }
                 state.value = state.value.copy(role = status.role)
-                if (status.role == "publisher" && !publishingPermission) {
+                if (!publishingPermission) {
                     state.value = state.value.copy(loading = false,
-                        error = "Allow camera and microphone to share live safety video.")
+                        error = "Allow camera and microphone to participate in the emergency SOS.")
                     return@launch
                 }
                 val credential = repository.join(incidentId)
                 require(credential.role == status.role)
-                media.connect(credential.url, credential.token, credential.role == "publisher")
+                // Two-way audio for everyone. Only publisher sends video.
+                media.connect(credential.url, credential.token, 
+                    video = credential.role == "publisher", 
+                    audio = true)
                 state.value = LiveSafetyState(joined = true, role = status.role)
-                // Fail closed if authorization, incident state or the backend becomes unavailable.
-                // LiveKit itself handles transient media reconnection while this session is valid.
                 while (true) {
                     delay(5000)
                     val current = repository.status(incidentId)
@@ -61,7 +62,7 @@ class LiveSafetyViewModel(private val repository: LiveSafetyRepository, val medi
                 state.value = state.value.copy(loading = false, joined = false,
                     error = if (failure is HttpException && failure.code() in listOf(401, 403, 404, 409))
                         "This live session has ended or is no longer shared with your account."
-                    else "Live safety is unavailable. Check your connection and retry. SOS and calling remain available.")
+                    else "Live SOS is unavailable. Check your connection and retry.")
             }
         }
     }

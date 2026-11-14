@@ -54,6 +54,7 @@ private object Routes {
     const val IncidentAlert = "incident_alert/{incidentId}"
     const val LiveSafety = "live_safety/{incidentId}"
     const val LiveSafetyList = "live_safety_sessions"
+    const val SosCountdown = "sos_countdown"
 }
 
 @Composable
@@ -230,8 +231,28 @@ fun SaayaNavHost(
                             repository.updateSosContact(phoneNumber)
                         }
                     },
+                    onTriggerSos = {
+                        navController.navigate(Routes.SosCountdown)
+                    },
                     onResetOnboarding = {
                         authViewModel.signOut()
+                    }
+                )
+            }
+
+            composable(Routes.SosCountdown) {
+                val callSosContact = com.project.saaya.ui.sos.rememberSosCallAction(
+                    phoneNumber = currentProfile.sosContactNumber,
+                    onError = {},
+                    latitude = null,
+                    longitude = null
+                )
+
+                SosCountdownScreen(
+                    onCancel = { navController.popBackStack() },
+                    onActivated = {
+                        callSosContact()
+                        navController.popBackStack()
                     }
                 )
             }
@@ -301,6 +322,7 @@ fun SaayaNavHost(
                 InstantGroupScreen(onBack = { navController.popBackStack() })
             }
 
+            @Suppress("DEPRECATION")
             composable(Routes.TrustedCircle) {
                 TrustedCircleScreen(
                     onBack = { navController.popBackStack() },

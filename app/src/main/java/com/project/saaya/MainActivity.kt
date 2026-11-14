@@ -35,14 +35,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun parseSos(intent: Intent?): SosNotificationPayload? = runCatching { SosNotificationPayload.parse(
-        listOf("type", "incidentId", "recipientId", "title", "body").mapNotNull { name ->
+        listOf("type", "incidentId", "recipientId", "title", "body", "action").mapNotNull { name ->
             intent?.getStringExtra(name)?.let { name to it }
         }.toMap()
     ) }.getOrNull()
 
     private fun clearSosIntent() {
         pendingSos.value = null
-        listOf("type", "incidentId", "recipientId", "title", "body").forEach { intent?.removeExtra(it) }
+        listOf("type", "incidentId", "recipientId", "title", "body", "action").forEach { intent?.removeExtra(it) }
         intent?.data = null
     }
 
@@ -60,7 +60,8 @@ class MainActivity : ComponentActivity() {
         pendingSos.value = if (savedInstanceState?.getString("sosIncidentId") != null) {
             SosNotificationPayload.parse(mapOf("type" to "SOS",
                 "incidentId" to savedInstanceState.getString("sosIncidentId").orEmpty(),
-                "recipientId" to savedInstanceState.getString("sosRecipientId").orEmpty()))
+                "recipientId" to savedInstanceState.getString("sosRecipientId").orEmpty(),
+                "action" to savedInstanceState.getString("sosAction").orEmpty()))
         } else parseSos(intent)
 
         pendingInvitation.value = if (parseSos(intent) != null) null else parseInvitation(intent) ?: savedInstanceState?.let {
@@ -97,6 +98,7 @@ class MainActivity : ComponentActivity() {
         pendingSos.value?.let {
             outState.putString("sosIncidentId", it.incidentId)
             outState.putString("sosRecipientId", it.recipientId)
+            outState.putString("sosAction", it.action)
         }
         pendingInvitation.value?.let {
             outState.putString("circleInvitationId", it.invitationId)

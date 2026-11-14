@@ -30,7 +30,6 @@ import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Warning
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
@@ -43,7 +42,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,7 +60,6 @@ import com.google.android.gms.location.Priority
 import com.project.saaya.data.model.UserProfile
 import com.project.saaya.ui.components.HomeTab
 import com.project.saaya.ui.components.SaayaBottomNavigationBar
-import com.project.saaya.ui.sos.rememberSosCallAction
 import com.project.saaya.ui.sos.LocalIncidentViewModel
 import com.project.saaya.ui.theme.SaayaBlack
 import com.project.saaya.ui.theme.SaayaBorder
@@ -87,14 +84,11 @@ fun HomeScreen(
     onEvidenceClick: (String) -> Unit = {},
     onReportsClick: (String) -> Unit = {},
     onResourcesClick: () -> Unit = {},
+    onTriggerSos: () -> Unit,
     onResetOnboarding: () -> Unit
 ) {
 
     val context = androidx.compose.ui.platform.LocalContext.current
-
-    var showSosConfirmation by rememberSaveable {
-        mutableStateOf(false)
-    }
 
     val incidentViewModel = requireNotNull(LocalIncidentViewModel.current)
     val incidentState by incidentViewModel.uiState.collectAsState()
@@ -103,13 +97,6 @@ fun HomeScreen(
     var currentLocation by remember {
         mutableStateOf<Location?>(null)
     }
-
-    val callSosContact = rememberSosCallAction(
-        phoneNumber = userProfile.sosContactNumber,
-        onError = {},
-        latitude = currentLocation?.latitude,
-        longitude = currentLocation?.longitude
-    )
 
     LaunchedEffect(Unit) {
 
@@ -199,13 +186,10 @@ fun HomeScreen(
                 sosActive = sosActive,
 
                 onClick = {
-
-                    if (
-                        userProfile.sosContactNumber.isBlank()
-                    ) {
+                    if (userProfile.sosContactNumber.isBlank()) {
                         onProfileClick()
-                    } else {
-                        showSosConfirmation = true
+                    } else if (!sosActive) {
+                        onTriggerSos()
                     }
                 }
             )
@@ -260,55 +244,6 @@ fun HomeScreen(
                 Modifier.height(70.dp)
             )
         }
-    }
-
-    if (showSosConfirmation) {
-
-        AlertDialog(
-
-            onDismissRequest = {
-                showSosConfirmation = false
-            },
-
-            title = {
-                Text("Activate SOS?")
-            },
-
-            text = {
-                Text(
-                    "Saaya will start an SOS incident, then call your emergency contact."
-                )
-            },
-
-            confirmButton = {
-
-                TextButton(
-                    onClick = {
-
-                        showSosConfirmation = false
-                        callSosContact()
-                    }
-                ) {
-
-                    Text(
-                        "Activate",
-                        color = SaayaEmergencyRed,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            },
-
-            dismissButton = {
-
-                TextButton(
-                    onClick = {
-                        showSosConfirmation = false
-                    }
-                ) {
-                    Text("Cancel")
-                }
-            }
-        )
     }
 }
 

@@ -27,7 +27,7 @@ class LiveKitMediaClient(private val context: Context) : SafetyMedia {
     private val connectionState = MutableStateFlow("Disconnected")
     val connection = connectionState.asStateFlow()
 
-    override suspend fun connect(url: String, token: String, publish: Boolean) {
+    override suspend fun connect(url: String, token: String, video: Boolean, audio: Boolean) {
         disconnect()
         LiveKit.loggingLevel = LoggingLevel.OFF
         LiveKit.enableWebRTCLogging = false
@@ -39,18 +39,27 @@ class LiveKitMediaClient(private val context: Context) : SafetyMedia {
                 when (event) {
                     is RoomEvent.Reconnecting -> connectionState.value = "Reconnecting"
                     is RoomEvent.Reconnected -> connectionState.value = "Connected"
-                    is RoomEvent.Disconnected -> connectionState.value = "Disconnected. Leave and retry to reconnect."
+                    is RoomEvent.Disconnected -> connectionState.value = "Disconnected"
                     else -> Unit
                 }
-                currentVideo.value = if (publish) room.localParticipant.trackPublications.values
+                
+                // Track update logic:
+                // If I am the publisher (sender), show my local video.
+                // If I am the subscriber (recipient), show the remote video from the sender.
+                val localVideo = room.localParticipant.trackPublications.values
                     .mapNotNull { it.track as? VideoTrack }.firstOrNull()
-                else room.remoteParticipants.values.flatMap { it.trackPublications.values }
+                val remoteVideo = room.remoteParticipants.values.flatMap { it.trackPublications.values }
                     .mapNotNull { it.track as? VideoTrack }.firstOrNull()
+                
+                currentVideo.value = localVideo ?: remoteVideo
             }
         }
         room.connect(url, token)
-        if (publish) {
+        
+        if (audio) {
             check(room.localParticipant.setMicrophoneEnabled(true)) { "Microphone could not start" }
+        }
+        if (video) {
             check(room.localParticipant.setCameraEnabled(true)) { "Camera could not start" }
             currentVideo.value = room.localParticipant.trackPublications.values
                 .mapNotNull { it.track as? VideoTrack }.firstOrNull()

@@ -1,9 +1,17 @@
 package com.project.saaya.notifications
 
-data class SosNotificationPayload(val incidentId: String, val recipientId: String, val title: String, val body: String) {
+data class SosNotificationPayload(
+    val incidentId: String,
+    val recipientId: String,
+    val title: String,
+    val body: String,
+    val action: String? = null
+) {
     fun belongsTo(userId: String?) = recipientId == userId
-    fun destinationFor(userId: String?, onboardingComplete: Boolean): String? =
-        if (belongsTo(userId) && onboardingComplete) "incident_alert/$incidentId" else null
+    fun destinationFor(userId: String?, onboardingComplete: Boolean): String? {
+        if (!belongsTo(userId) || !onboardingComplete) return null
+        return if (action == "join_live") "live_safety/$incidentId" else "incident_alert/$incidentId"
+    }
 
     companion object {
         const val TYPE = "SOS"
@@ -17,7 +25,8 @@ data class SosNotificationPayload(val incidentId: String, val recipientId: Strin
                 ?.trim()?.take(limit)?.takeIf { it.isNotEmpty() } ?: fallback
             return SosNotificationPayload(incidentId, recipientId,
                 clean(data["title"], "Saaya SOS", 100),
-                clean(data["body"], "A Trusted Circle contact needs help. Tap to view their incident.", 300))
+                clean(data["body"], "A Trusted Circle contact needs help. Tap to view their incident.", 300),
+                data["action"])
         }
     }
 }
