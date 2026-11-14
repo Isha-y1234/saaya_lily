@@ -2,12 +2,14 @@ package com.project.saaya.live
 
 import android.content.Context
 import com.project.saaya.ui.state.SafetyMedia
+import io.livekit.android.ConnectOptions
 import io.livekit.android.LiveKit
 import io.livekit.android.events.RoomEvent
 import io.livekit.android.events.collect
 import io.livekit.android.room.Room
 import io.livekit.android.room.track.VideoTrack
 import io.livekit.android.util.LoggingLevel
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -34,7 +36,7 @@ class LiveKitMediaClient(private val context: Context) : SafetyMedia {
         val room = LiveKit.create(context.applicationContext)
         currentRoom.value = room
         connectionState.value = "Connecting"
-        events = scope.launch {
+        events = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             room.events.collect { event ->
                 when (event) {
                     is RoomEvent.Reconnecting -> connectionState.value = "Reconnecting"
@@ -54,7 +56,7 @@ class LiveKitMediaClient(private val context: Context) : SafetyMedia {
                 currentVideo.value = localVideo ?: remoteVideo
             }
         }
-        room.connect(url, token)
+        room.connect(url, token, options = ConnectOptions(autoSubscribe = true))
         
         if (audio) {
             check(room.localParticipant.setMicrophoneEnabled(true)) { "Microphone could not start" }

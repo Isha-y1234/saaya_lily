@@ -41,11 +41,11 @@ class LiveSafetyViewModelTest {
     @After fun cleanup() { model.leave(); Dispatchers.resetMain() }
 
     @Test fun viewerSubscribesWithoutCameraOrMicrophonePermission() = runTest(dispatcher) {
-        model.join(id, publishingPermission = true)
+        model.join(id, publishingPermission = false)
         runCurrent()
         assertTrue(model.uiState.value.joined)
         assertFalse(media.publishingVideo)
-        assertTrue(media.publishingAudio)
+        assertFalse(media.publishingAudio)
         assertEquals(1, api.joins)
         model.leave()
         assertFalse(model.uiState.value.joined)

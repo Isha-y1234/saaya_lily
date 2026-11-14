@@ -1,10 +1,8 @@
 package com.project.saaya.ui.state
 
-import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.project.saaya.data.repository.*
-import com.project.saaya.notifications.SosNotifications
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -39,10 +37,10 @@ data class LiveSafetyState(
 )
 
 class LiveSafetyViewModel(
-    private val applicationContext: Context,
     private val repository: LiveSafetyRepository,
     private val chatRepository: IncidentChatRepository,
-    val media: SafetyMedia
+    val media: SafetyMedia,
+    private val onSessionEnded: (String) -> Unit = {}
 ) : ViewModel() {
     private val state = MutableStateFlow(LiveSafetyState())
     val uiState: StateFlow<LiveSafetyState> = state.asStateFlow()
@@ -73,7 +71,7 @@ class LiveSafetyViewModel(
                 }
 
                 state.value = state.value.copy(role = status.role)
-                if (!publishingPermission) {
+                if (status.role == "publisher" && !publishingPermission) {
                     state.value = state.value.copy(
                         loading = false,
                         error = "Allow camera and microphone to participate in the emergency SOS."
@@ -85,7 +83,7 @@ class LiveSafetyViewModel(
                 media.connect(
                     credential.url, credential.token,
                     video = credential.role == "publisher",
-                    audio = true
+                    audio = credential.role == "publisher"
                 )
                 state.value = state.value.copy(loading = false, joined = true, role = status.role)
 
@@ -128,7 +126,7 @@ class LiveSafetyViewModel(
     private fun handleSessionEnd(incidentId: String) {
         media.disconnect()
         chatJob?.cancel()
-        SosNotifications.clear(applicationContext, incidentId)
+        onSessionEnded(incidentId)
         state.value = state.value.copy(ended = true, joined = false, loading = false, error = null, chatConnected = false)
     }
 

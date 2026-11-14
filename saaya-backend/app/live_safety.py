@@ -28,6 +28,26 @@ def may_view(database, incident, user_id):
     return False
 
 
+def may_join_live(database, incident, user_id):
+    """Live-only access: legacy links or current membership accepted before this SOS."""
+    if may_view(database, incident, user_id):
+        return True
+    from app.notifications import membership_accepted_before
+    return incident["status"] == "ACTIVE" and any(
+        membership_accepted_before(contact, incident.get("startedAt"))
+        for contact in database["trusted_contacts"].find(
+            {"ownerId": incident["ownerId"], "invitedRecipientId": user_id}))
+
+
+def authorized_live_incident(database, incident_id, user_id):
+    if not ObjectId.is_valid(incident_id):
+        raise HTTPException(400, "Invalid incident ID")
+    incident = database["incidents"].find_one({"_id": ObjectId(incident_id)})
+    if incident is None or not may_join_live(database, incident, user_id):
+        raise HTTPException(404, "Incident not found")
+    return incident
+
+
 def authorized_incident(database, incident_id, user_id):
     if not ObjectId.is_valid(incident_id):
         raise HTTPException(400, "Invalid incident ID")
@@ -105,7 +125,7 @@ class LiveSafetyService:
         current = database["incidents"].find_one({"_id": incident["_id"], "status": "ACTIVE"})
         session = database["auth_sessions"].find_one({"tokenHash": session_hash, "userId": ObjectId(user_id),
                                                      "expiresAt": {"$gt": datetime.now(timezone.utc)}})
-        if current is None or session is None or not may_view(database, current, user_id):
+        if current is None or session is None or not may_join_live(database, current, user_id):
             self.reconcile(database)
             raise HTTPException(409, "Live safety access is no longer available")
         token = (api.AccessToken(self.settings.livekit_api_key, self.settings.livekit_api_secret)
@@ -166,7 +186,7 @@ class LiveSafetyService:
                 for participant in database["livekit_participants"].find({"incidentId": incident["_id"], "revoked": False}):
                     session = database["auth_sessions"].find_one({"tokenHash": participant["sessionHash"],
                         "userId": ObjectId(participant["userId"]), "expiresAt": {"$gt": datetime.now(timezone.utc)}})
-                    if session is None or not may_view(database, incident, participant["userId"]):
+                    if session is None or not may_join_live(database, incident, participant["userId"]):
                         try:
                             self._revoke(room["roomName"], participant["identity"])
                             database["livekit_participants"].find_one_and_update({"_id": participant["_id"]},

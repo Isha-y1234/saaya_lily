@@ -37,6 +37,7 @@ import androidx.navigation.navArgument
 import com.project.saaya.notifications.FcmRegistrationEffect
 import com.project.saaya.notifications.SosNotificationPayload
 import com.project.saaya.data.remote.NotificationApiService
+import com.project.saaya.notifications.SosNotifications
 import com.project.saaya.data.remote.LiveSafetyApiService
 import com.project.saaya.data.repository.LiveSafetyRepository
 import com.project.saaya.ui.state.LiveSafetyViewModel
@@ -193,7 +194,8 @@ fun SaayaNavHost(
                     return LiveSafetyViewModel(
                         liveSafetyRepository,
                         IncidentChatRepository(authViewModel.retrofit),
-                        LiveKitMediaClient(context.applicationContext)
+                        LiveKitMediaClient(context.applicationContext),
+                        onSessionEnded = { SosNotifications.clear(context.applicationContext, it) }
                     ) as T
                 }
             }

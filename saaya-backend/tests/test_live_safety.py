@@ -195,3 +195,57 @@ def test_live_routes_have_authenticated_openapi_contract(client):
     for path, method in (("/live-safety/incidents", "get"), ("/incidents/{id}/live", "get"),
                          ("/incidents/{id}/live/join", "post")):
         assert paths[path][method]["security"] == [{"HTTPBearer": []}]
+
+
+@pytest.mark.parametrize("state,eligible", [("ACCEPTED", True), ("PENDING", False),
+    ("REJECTED", False), ("REVOKED", False), ("LATE", False)])
+def test_membership_live_access_is_incident_scoped_without_push_or_legacy_link(
+        client, database, sign_in, live, state, eligible):
+    owner_id, owner, _ = sign_in("membership-owner")
+    recipient_id, viewer, _ = sign_in("membership-viewer")
+    contact = client.post("/contacts", headers=owner, json={"ownerId": owner_id, "name": "Member",
+        "relation": "Friend", "phone": "1234567890", "initials": "M"}).json()
+    stored = database["trusted_contacts"].documents[0]
+    stored.update(invitedRecipientId=recipient_id, invitationId="test-invitation",
+                  invitationStatus="ACCEPTED" if state == "LATE" else state,
+                  decidedAt=datetime.now(timezone.utc) - timedelta(seconds=1))
+    id = client.post("/incidents", headers=owner, json={}).json()["id"]
+    if state == "LATE":
+        stored["decidedAt"] = database["incidents"].documents[0]["startedAt"] + timedelta(seconds=1)
+    assert database["notification_links"].documents == []
+    assert database["incident_notification_recipients"].documents == []
+    assert client.get(f"/incidents/{id}/live", headers=viewer).status_code == (200 if eligible else 404)
+    joined = client.post(f"/incidents/{id}/live/join", headers=viewer)
+    assert joined.status_code == (200 if eligible else 404)
+    listed = client.get("/live-safety/incidents", headers=viewer).json()["incidents"]
+    assert [item["id"] for item in listed] == ([id] if eligible else [])
+    # Live authorization must not expand the shared evidence/chat/AI policy.
+    from app.live_safety import may_view
+    assert not may_view(database, database["incidents"].documents[0], recipient_id)
+    if eligible:
+        publisher = client.post(f"/incidents/{id}/live/join", headers=owner)
+        assert decode(joined)["video"]["room"] == decode(publisher)["video"]["room"]
+        assert decode(joined)["video"]["canSubscribe"] is True
+        assert decode(joined)["video"]["canPublish"] is False
+        client.app.state.live_safety.reconcile(database)
+        assert not live.removed
+        stored["invitationStatus"] = "REVOKED"
+        client.app.state.live_safety.reconcile(database)
+        assert live.removed[-1].identity == decode(joined)["sub"]
+        assert client.post(f"/incidents/{id}/live/join", headers=viewer).status_code == 404
+        assert client.get("/live-safety/incidents", headers=viewer).json()["incidents"] == []
+
+
+def test_membership_cannot_resolve_a_different_or_ended_incident(client, database, sign_in, live):
+    owner_id, owner, _ = sign_in("member-owner")
+    recipient_id, viewer, _ = sign_in("member-viewer")
+    _, other, _ = sign_in("other-owner")
+    database["trusted_contacts"].insert_one({"ownerId": owner_id, "invitedRecipientId": recipient_id,
+        "invitationId": "test-invitation", "invitationStatus": "ACCEPTED",
+        "decidedAt": datetime.now(timezone.utc) - timedelta(seconds=1)})
+    id = client.post("/incidents", headers=owner, json={}).json()["id"]
+    other_id = client.post("/incidents", headers=other, json={}).json()["id"]
+    assert client.post(f"/incidents/{other_id}/live/join", headers=viewer).status_code == 404
+    assert client.post(f"/incidents/{id}/live/join", headers=viewer).status_code == 200
+    assert client.patch(f"/incidents/{id}/end", headers=owner).status_code == 200
+    assert client.post(f"/incidents/{id}/live/join", headers=viewer).status_code == 404

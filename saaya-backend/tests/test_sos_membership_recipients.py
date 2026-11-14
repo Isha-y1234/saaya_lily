@@ -126,10 +126,12 @@ def test_membership_needs_snapshot_and_never_grants_history_or_shared_features(c
     incident = client.post("/incidents", headers=pair.sender, json={}).json()
     id = incident["id"]
     for path in (f"/incidents/{id}", f"/incidents/{id}/chat/messages", f"/incidents/{id}/evidence",
-                 f"/incidents/{id}/analysis/jobs", f"/incidents/{id}/reports", f"/incidents/{id}/live"):
+                 f"/incidents/{id}/analysis/jobs", f"/incidents/{id}/reports"):
         assert client.get(path, headers=pair.receiver).status_code == 404, path
-    assert client.get("/live-safety/incidents", headers=pair.receiver).json() == {"incidents": []}
-    assert client.post(f"/incidents/{id}/live/join", headers=pair.receiver).status_code == 404
+    assert client.get(f"/incidents/{id}/live", headers=pair.receiver).status_code == 200
+    assert client.get("/live-safety/incidents", headers=pair.receiver).json()["incidents"][0]["id"] == id
+    # Media is disabled in this fixture, but membership authorization succeeds.
+    assert client.post(f"/incidents/{id}/live/join", headers=pair.receiver).status_code == 503
     assert client.patch(f"/incidents/{id}/end", headers=pair.receiver).status_code == 404
     snapshots = database["incident_notification_recipients"].documents
     saved = snapshots.pop()
