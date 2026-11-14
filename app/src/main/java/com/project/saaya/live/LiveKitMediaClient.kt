@@ -8,6 +8,7 @@ import io.livekit.android.events.RoomEvent
 import io.livekit.android.events.collect
 import io.livekit.android.room.Room
 import io.livekit.android.room.track.VideoTrack
+import io.livekit.android.room.track.Track
 import io.livekit.android.util.LoggingLevel
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.CoroutineScope
@@ -18,10 +19,13 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeout
 
 class LiveKitMediaClient(private val context: Context) : SafetyMedia {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var events: Job? = null
+    private var viewer = false
     private val currentRoom = MutableStateFlow<Room?>(null)
     val room = currentRoom.asStateFlow()
     private val currentVideo = MutableStateFlow<VideoTrack?>(null)
@@ -35,6 +39,7 @@ class LiveKitMediaClient(private val context: Context) : SafetyMedia {
         LiveKit.enableWebRTCLogging = false
         val room = LiveKit.create(context.applicationContext)
         currentRoom.value = room
+        viewer = !video
         connectionState.value = "Connecting"
         events = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             room.events.collect { event ->
@@ -69,7 +74,27 @@ class LiveKitMediaClient(private val context: Context) : SafetyMedia {
         connectionState.value = "Connected"
     }
 
+    override suspend fun setViewerMicrophoneEnabled(enabled: Boolean) {
+        val room = checkNotNull(currentRoom.value) { "No live session" }
+        check(viewer) { "Viewer microphone control only" }
+        if (enabled) {
+            // Existing sessions receive permission updates over signaling; do not reconnect.
+            withTimeout(5000) {
+                while (true) {
+                    check(currentRoom.value === room && viewer)
+                    val permissions = room.localParticipant.permissions
+                    if (permissions?.canPublish == true &&
+                        Track.Source.MICROPHONE in permissions.canPublishSources &&
+                        Track.Source.CAMERA !in permissions.canPublishSources) break
+                    delay(50)
+                }
+            }
+        }
+        check(room.localParticipant.setMicrophoneEnabled(enabled)) { "Microphone change failed" }
+    }
+
     override fun disconnect() {
+        viewer = false
         events?.cancel()
         events = null
         currentVideo.value = null

@@ -125,9 +125,10 @@ def test_membership_needs_snapshot_and_never_grants_history_or_shared_features(c
     accept(client, pair)
     incident = client.post("/incidents", headers=pair.sender, json={}).json()
     id = incident["id"]
-    for path in (f"/incidents/{id}", f"/incidents/{id}/chat/messages", f"/incidents/{id}/evidence",
+    for path in (f"/incidents/{id}", f"/incidents/{id}/evidence",
                  f"/incidents/{id}/analysis/jobs", f"/incidents/{id}/reports"):
         assert client.get(path, headers=pair.receiver).status_code == 404, path
+    assert client.get(f"/incidents/{id}/chat/messages", headers=pair.receiver).status_code == 200
     assert client.get(f"/incidents/{id}/live", headers=pair.receiver).status_code == 200
     assert client.get("/live-safety/incidents", headers=pair.receiver).json()["incidents"][0]["id"] == id
     # Media is disabled in this fixture, but membership authorization succeeds.

@@ -3,6 +3,9 @@ package com.project.saaya.ui.screens
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -147,18 +150,19 @@ fun IncidentChatContent(
 
         if (!connected && !denied) LinearProgressIndicator(Modifier.fillMaxWidth())
 
-        if (messages.isEmpty() && connected) {
-            Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) {
-                Text("No messages yet.")
-            }
-        }
-
         val listState = androidx.compose.foundation.lazy.rememberLazyListState()
         LaunchedEffect(messages.lastOrNull()?.id) {
             if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
         }
 
         LazyColumn(Modifier.weight(1f), state = listState, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (messages.isEmpty() && connected) {
+                item {
+                    Box(Modifier.fillParentMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                        Text("No messages yet.")
+                    }
+                }
+            }
             if (hasOlder && !denied && messages.isNotEmpty()) {
                 item {
                     TextButton(
@@ -186,6 +190,10 @@ fun IncidentChatContent(
                     enabled = !sending,
                     placeholder = { Text("Message") },
                     modifier = Modifier.weight(1f),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                    keyboardActions = KeyboardActions(onSend = {
+                        if (connected && !sending && draft.isNotBlank()) onSend()
+                    }),
                     maxLines = 4
                 )
                 Spacer(Modifier.width(8.dp))

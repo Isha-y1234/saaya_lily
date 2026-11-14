@@ -14,7 +14,7 @@ TEST_SECRET = "test-only-livekit-signing-fixture-not-a-production-key"
 def live(client, monkeypatch):
     class Rooms:
         def __init__(self):
-            self.created, self.deleted, self.removed = [], [], []
+            self.created, self.deleted, self.removed, self.updated = [], [], [], []
             self.fail = False
             self.fail_close = False
 
@@ -33,6 +33,11 @@ def live(client, monkeypatch):
             if self.fail_close:
                 raise RuntimeError("test-private-sdk-error")
             self.removed.append(request)
+
+        async def update_participant(self, request):
+            if self.fail:
+                raise RuntimeError("test-private-sdk-error")
+            self.updated.append(request)
 
         async def delete_room(self, request):
             self.deleted.append(request.room)
@@ -73,9 +78,10 @@ def test_room_is_prepared_on_sos_resumed_and_permissions_are_minimal(client, dat
     pub, sub = decode(publisher), decode(subscriber)
     assert pub["video"]["room"] == sub["video"]["room"] == live.created[0]
     assert len(set(live.created)) == 1
-    assert pub["video"]["canPublish"] is True and pub["video"]["canSubscribe"] is False
+    assert pub["video"]["canPublish"] is True and pub["video"]["canSubscribe"] is True
     assert pub["video"]["canPublishSources"] == ["camera", "microphone"]
-    assert sub["video"]["canPublish"] is False and sub["video"]["canSubscribe"] is True
+    assert sub["video"]["canPublish"] is True and sub["video"]["canSubscribe"] is True
+    assert sub["video"]["canPublishSources"] == ["microphone"]
     assert sub["video"]["canPublishData"] is False
     assert not sub["video"].get("roomAdmin") and not sub["video"].get("roomCreate")
     assert 0 < sub["exp"] - sub["nbf"] <= 120
@@ -226,7 +232,7 @@ def test_membership_live_access_is_incident_scoped_without_push_or_legacy_link(
         publisher = client.post(f"/incidents/{id}/live/join", headers=owner)
         assert decode(joined)["video"]["room"] == decode(publisher)["video"]["room"]
         assert decode(joined)["video"]["canSubscribe"] is True
-        assert decode(joined)["video"]["canPublish"] is False
+        assert decode(joined)["video"]["canPublish"] is True
         client.app.state.live_safety.reconcile(database)
         assert not live.removed
         stored["invitationStatus"] = "REVOKED"
@@ -249,3 +255,48 @@ def test_membership_cannot_resolve_a_different_or_ended_incident(client, databas
     assert client.post(f"/incidents/{id}/live/join", headers=viewer).status_code == 200
     assert client.patch(f"/incidents/{id}/end", headers=owner).status_code == 200
     assert client.post(f"/incidents/{id}/live/join", headers=viewer).status_code == 404
+
+
+def test_viewer_audio_upgrades_existing_room_without_recreating_or_disconnecting(client, database, sign_in, live):
+    from livekit import api
+    _, owner, viewer, contact = pair(client, sign_in)
+    id = client.post("/incidents", headers=owner, json={}).json()["id"]
+    # No audio grant until this authenticated session has joined this incident.
+    assert client.post(f"/incidents/{id}/live/audio", headers=viewer).status_code == 409
+    pub = client.post(f"/incidents/{id}/live/join", headers=owner)
+    sub = client.post(f"/incidents/{id}/live/join", headers=viewer)
+    original_rooms = list(live.created)
+    identity_records = [dict(p) for p in database["livekit_participants"].documents]
+    response = client.post(f"/incidents/{id}/live/audio", headers=viewer)
+    assert response.status_code == 204
+    assert response.headers["cache-control"] == "no-store"
+    assert live.created == original_rooms and not live.deleted and not live.removed
+    assert database["livekit_participants"].documents == identity_records
+    publisher, subscriber = live.updated
+    assert publisher.identity == decode(pub)["sub"]
+    assert subscriber.identity == decode(sub)["sub"]
+    assert publisher.room == subscriber.room == original_rooms[0]
+    assert publisher.permission.can_subscribe and publisher.permission.can_publish
+    assert list(publisher.permission.can_publish_sources) == [api.TrackSource.CAMERA, api.TrackSource.MICROPHONE]
+    assert subscriber.permission.can_publish and subscriber.permission.can_subscribe
+    assert list(subscriber.permission.can_publish_sources) == [api.TrackSource.MICROPHONE]
+    assert not subscriber.permission.can_publish_data
+    assert client.post(f"/incidents/{id}/live/audio", headers=owner).status_code == 409
+    assert client.post(f"/incidents/{id}/live/audio", headers=viewer,
+        json={"identity": decode(pub)["sub"], "camera": True}).status_code == 422
+    _, stranger, _ = sign_in("audio-stranger")
+    assert client.post(f"/incidents/{id}/live/audio", headers=stranger).status_code == 404
+    assert client.post(f"/incidents/{id}/live/audio").status_code == 401
+    client.delete(f"/notification-links/{contact['_id']}", headers=owner)
+    assert client.post(f"/incidents/{id}/live/audio", headers=viewer).status_code == 404
+    assert len(live.updated) == 2
+
+
+def test_audio_permission_failure_does_not_close_working_session(client, sign_in, live):
+    _, owner, viewer, _ = pair(client, sign_in)
+    id = client.post("/incidents", headers=owner, json={}).json()["id"]
+    client.post(f"/incidents/{id}/live/join", headers=viewer)
+    live.fail = True
+    assert client.post(f"/incidents/{id}/live/audio", headers=viewer).status_code == 503
+    assert not live.removed and not live.deleted
+    assert client.get(f"/incidents/{id}/live", headers=viewer).json()["active"]

@@ -47,3 +47,13 @@ def join_live(id: str, user: CurrentUser, request: Request, response: Response,
     incident = authorized_live_incident(database, id, str(user["_id"]))
     return request.app.state.live_safety.join(database, incident, str(user["_id"]),
                                              hash_session_token(credentials.credentials))
+
+
+@router.post("/incidents/{id}/live/audio", status_code=204)
+def enable_viewer_audio(id: str, user: CurrentUser, request: Request, response: Response,
+                        credentials: Annotated[HTTPAuthorizationCredentials, Depends(bearer)],
+                        database=Depends(get_database), body: JoinRequest | None = None):
+    response.headers["Cache-Control"] = "no-store"
+    incident = authorized_live_incident(database, id, str(user["_id"]))
+    request.app.state.live_safety.enable_viewer_audio(
+        database, incident, str(user["_id"]), hash_session_token(credentials.credentials))

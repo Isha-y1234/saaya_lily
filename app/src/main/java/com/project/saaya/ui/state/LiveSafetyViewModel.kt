@@ -14,6 +14,7 @@ import retrofit2.HttpException
 
 interface SafetyMedia {
     suspend fun connect(url: String, token: String, video: Boolean, audio: Boolean)
+    suspend fun setViewerMicrophoneEnabled(enabled: Boolean)
     fun disconnect()
     fun release()
 }
@@ -33,6 +34,9 @@ data class LiveSafetyState(
     val hasOlderMessages: Boolean = true,
     val olderMessagesLoading: Boolean = false,
     val chatDraft: String = "",
+    val microphoneEnabled: Boolean = false,
+    val microphoneBusy: Boolean = false,
+    val microphoneError: String? = null,
     val chatDenied: Boolean = false
 )
 
@@ -46,6 +50,7 @@ class LiveSafetyViewModel(
     val uiState: StateFlow<LiveSafetyState> = state.asStateFlow()
     private var connection: Job? = null
     private var chatJob: Job? = null
+    private var microphoneJob: Job? = null
     private var currentIncidentId: String? = null
 
     fun join(incidentId: String, publishingPermission: Boolean) {
@@ -85,7 +90,8 @@ class LiveSafetyViewModel(
                     video = credential.role == "publisher",
                     audio = credential.role == "publisher"
                 )
-                state.value = state.value.copy(loading = false, joined = true, role = status.role)
+                state.value = state.value.copy(loading = false, joined = true, role = status.role,
+                    microphoneEnabled = false, microphoneBusy = false, microphoneError = null)
 
                 // Connect Chat
                 connectChat(incidentId)
@@ -124,6 +130,7 @@ class LiveSafetyViewModel(
     }
 
     private fun handleSessionEnd(incidentId: String) {
+        microphoneJob?.cancel()
         media.disconnect()
         chatJob?.cancel()
         onSessionEnded(incidentId)
@@ -167,10 +174,40 @@ class LiveSafetyViewModel(
                     }
                 } catch (e: Exception) {
                     if (e is CancellationException) throw e
-                    state.value = state.value.copy(chatConnected = false, chatStatus = "Reconnecting chat...")
+                } finally {
+                    state.value = state.value.copy(
+                        chatConnected = false,
+                        isSending = false,
+                        chatError = if (state.value.isSending) "Delivery uncertain. Check history before sending again." else state.value.chatError
+                    )
                 }
                 if (state.value.chatDenied) break
+                state.value = state.value.copy(chatStatus = "Reconnecting chat...")
                 delay(3000)
+            }
+        }
+    }
+
+    fun setViewerMicrophoneEnabled(enabled: Boolean, permissionGranted: Boolean) {
+        val current = state.value
+        val id = currentIncidentId ?: return
+        if (!current.joined || current.role != "viewer" || current.microphoneBusy) return
+        if (enabled && !permissionGranted) {
+            state.value = current.copy(microphoneError = "Allow microphone access to unmute.")
+            return
+        }
+        state.value = current.copy(microphoneBusy = true, microphoneError = null)
+        microphoneJob = viewModelScope.launch {
+            try {
+                if (enabled) repository.enableViewerAudio(id)
+                media.setViewerMicrophoneEnabled(enabled)
+                state.value = state.value.copy(microphoneEnabled = enabled)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                state.value = state.value.copy(microphoneError = "Could not change microphone. Please retry.")
+            } finally {
+                state.value = state.value.copy(microphoneBusy = false)
             }
         }
     }
@@ -183,7 +220,8 @@ class LiveSafetyViewModel(
 
     fun sendMessage() {
         val text = state.value.chatDraft
-        if (text.isBlank() || !state.value.chatConnected) return
+        if (text.isBlank() || !state.value.chatConnected || state.value.isSending ||
+            state.value.chatReadOnly || state.value.chatDenied) return
         state.value = state.value.copy(isSending = true)
         val success = chatRepository.send(text)
         if (!success) {
@@ -212,6 +250,8 @@ class LiveSafetyViewModel(
     fun leave() {
         connection?.cancel()
         chatJob?.cancel()
+        microphoneJob?.cancel()
+        microphoneJob = null
         connection = null
         chatJob = null
         media.disconnect()

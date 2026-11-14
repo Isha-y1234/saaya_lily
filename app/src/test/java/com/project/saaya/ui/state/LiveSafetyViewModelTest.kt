@@ -117,12 +117,65 @@ class LiveSafetyViewModelTest {
         assertFalse(model.uiState.value.joined)
     }
 
+    @Test fun viewerMicrophoneTogglesInPlaceWithoutCameraOrReconnect() = runTest(dispatcher) {
+        model.join(id, false)
+        runCurrent()
+        model.setViewerMicrophoneEnabled(true, false)
+        runCurrent()
+        assertFalse(media.publishingAudio)
+        assertEquals(0, api.audioUpdates)
+        model.setViewerMicrophoneEnabled(true, true)
+        runCurrent()
+        assertTrue(media.publishingAudio)
+        assertTrue(model.uiState.value.microphoneEnabled)
+        assertFalse(media.publishingVideo)
+        model.setViewerMicrophoneEnabled(false, false)
+        runCurrent()
+        assertFalse(media.publishingAudio)
+        assertFalse(model.uiState.value.microphoneEnabled)
+        assertEquals(1, api.joins)
+        assertEquals(1, api.audioUpdates)
+        assertEquals(1, media.connections)
+        assertFalse(media.disconnected)
+        assertTrue(model.uiState.value.joined)
+        model.leave()
+    }
+
+    @Test fun microphoneFailurePreservesConnectedVideoAndSenderIsUnchanged() = runTest(dispatcher) {
+        model.join(id, false)
+        runCurrent()
+        media.fail = true
+        model.setViewerMicrophoneEnabled(true, true)
+        runCurrent()
+        assertTrue(model.uiState.value.joined)
+        assertFalse(media.disconnected)
+        assertNotNull(model.uiState.value.microphoneError)
+        assertFalse(model.uiState.value.microphoneEnabled)
+        model.leave()
+        media.fail = false
+        api.role = "publisher"
+        model.join(id, true)
+        runCurrent()
+        val updates = api.audioUpdates
+        model.setViewerMicrophoneEnabled(false, true)
+        runCurrent()
+        assertEquals(updates, api.audioUpdates)
+        assertTrue(media.publishingAudio)
+        assertTrue(media.publishingVideo)
+        model.leave()
+    }
+
     private class FakeApi : LiveSafetyApiService {
         var role = "viewer"
         var active = true
         var joins = 0
+        var audioUpdates = 0
         var denied = false
         var responseId = "507f1f77bcf86cd799439011"
+        override suspend fun enableViewerAudio(incidentId: String): Response<Unit> {
+            audioUpdates++
+            return Response.success(Unit)
+        }
         override suspend fun activeIncidents() = Response.success(IncidentsResponse(emptyList()))
         override suspend fun status(incidentId: String): Response<LiveSafetyStatus> =
             if (denied) Response.error(404, "Unavailable".toResponseBody())
@@ -133,15 +186,21 @@ class LiveSafetyViewModelTest {
         }
     }
     private class FakeMedia : SafetyMedia {
+        var connections = 0
         var publishingVideo = false
         var publishingAudio = false
         var disconnected = false
         var fail = false
         override suspend fun connect(url: String, token: String, video: Boolean, audio: Boolean) {
             if (fail) error("test-media-token")
+            connections++
             publishingVideo = video
             publishingAudio = audio
             disconnected = false
+        }
+        override suspend fun setViewerMicrophoneEnabled(enabled: Boolean) {
+            if (fail) error("test-media-token")
+            publishingAudio = enabled
         }
         override fun disconnect() { disconnected = true }
         override fun release() { disconnected = true }

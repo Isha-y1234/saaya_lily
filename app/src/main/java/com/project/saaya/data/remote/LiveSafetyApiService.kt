@@ -13,5 +13,6 @@ class LiveSafetyJoin(val incidentId: String, val url: String, val token: String,
 interface LiveSafetyApiService {
     @GET("live-safety/incidents") suspend fun activeIncidents(): Response<IncidentsResponse>
     @GET("incidents/{id}/live") suspend fun status(@Path("id") incidentId: String): Response<LiveSafetyStatus>
+    @POST("incidents/{id}/live/audio") suspend fun enableViewerAudio(@Path("id") incidentId: String): Response<Unit>
     @POST("incidents/{id}/live/join") suspend fun join(@Path("id") incidentId: String): Response<LiveSafetyJoin>
 }

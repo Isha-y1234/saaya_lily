@@ -131,11 +131,61 @@ class LiveSafetyService:
         token = (api.AccessToken(self.settings.livekit_api_key, self.settings.livekit_api_secret)
                  .with_identity(identity).with_ttl(timedelta(seconds=TOKEN_TTL_SECONDS))
                  .with_grants(api.VideoGrants(room_join=True, room=room["roomName"],
-                     can_publish=publisher, can_subscribe=not publisher, can_publish_data=False,
-                     can_publish_sources=["camera", "microphone"] if publisher else [],
+                     can_publish=True, can_subscribe=True, can_publish_data=False,
+                     can_publish_sources=["camera", "microphone"] if publisher else ["microphone"],
                      can_update_own_metadata=False)).to_jwt())
         return {"incidentId": str(incident["_id"]), "url": self.settings.livekit_url, "token": token,
                 "role": "publisher" if publisher else "viewer", "expiresIn": TOKEN_TTL_SECONDS}
+
+    def enable_viewer_audio(self, database, incident, user_id, session_hash):
+        """Upgrade connected participants in place, including tokens issued before audio support."""
+        self.require_enabled()
+        if incident["status"] != "ACTIVE" or incident["ownerId"] == user_id:
+            raise HTTPException(409, "Viewer audio is unavailable")
+        room = database["livekit_sessions"].find_one({"incidentId": incident["_id"], "status": "OPEN"})
+        identity = hashlib.sha256((str(incident["_id"]) + ":" + session_hash).encode()).hexdigest()
+        viewer = database["livekit_participants"].find_one(
+            {"incidentId": incident["_id"], "identity": identity, "userId": user_id,
+             "sessionHash": session_hash, "revoked": False})
+        if room is None or viewer is None:
+            raise HTTPException(409, "Join the live session before enabling audio")
+        publishers = []
+        for participant in database["livekit_participants"].find(
+                {"incidentId": incident["_id"], "userId": incident["ownerId"], "revoked": False}):
+            if database["auth_sessions"].find_one({"tokenHash": participant["sessionHash"],
+                    "userId": ObjectId(incident["ownerId"]), "expiresAt": {"$gt": datetime.now(timezone.utc)}}):
+                publishers.append(participant)
+
+        async def update():
+            async with self._client() as client:
+                # Let already connected senders hear viewer audio without touching their tracks.
+                for publisher in publishers:
+                    try:
+                        await client.room.update_participant(api.UpdateParticipantRequest(
+                            room=room["roomName"], identity=publisher["identity"],
+                            permission=api.ParticipantPermission(can_publish=True, can_subscribe=True,
+                                can_publish_data=False, can_update_metadata=False,
+                                can_publish_sources=[api.TrackSource.CAMERA, api.TrackSource.MICROPHONE])))
+                    except api.TwirpError as error:
+                        if error.code != "not_found":
+                            raise
+                await client.room.update_participant(api.UpdateParticipantRequest(
+                    room=room["roomName"], identity=identity,
+                    permission=api.ParticipantPermission(can_publish=True, can_subscribe=True,
+                        can_publish_data=False, can_update_metadata=False,
+                        can_publish_sources=[api.TrackSource.MICROPHONE])))
+        try:
+            asyncio.run(update())
+        except Exception:
+            logger.warning("Live safety microphone permission update unavailable")
+            raise HTTPException(503, "Could not enable microphone. Please retry.") from None
+        # Recheck after the remote operation so termination/revocation cannot restore access.
+        current = database["incidents"].find_one({"_id": incident["_id"], "status": "ACTIVE"})
+        session = database["auth_sessions"].find_one({"tokenHash": session_hash,
+            "userId": ObjectId(user_id), "expiresAt": {"$gt": datetime.now(timezone.utc)}})
+        if current is None or session is None or not may_join_live(database, current, user_id):
+            self.reconcile(database)
+            raise HTTPException(409, "Live safety access is no longer available")
 
     def _revoke(self, room_name, identity):
         async def remove():

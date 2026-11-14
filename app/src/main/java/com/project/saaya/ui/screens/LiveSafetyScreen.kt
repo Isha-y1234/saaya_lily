@@ -15,6 +15,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.CallEnd
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -56,7 +58,6 @@ fun LiveSafetyScreen(
 
     var wantsJoin by rememberSaveable(incidentId) { mutableStateOf(true) }
     var showChat by rememberSaveable { mutableStateOf(false) }
-    var draft by rememberSaveable { mutableStateOf("") }
     var retryTrigger by remember { mutableStateOf(0) }
 
     var permissionVersion by remember { mutableStateOf(0) }
@@ -67,6 +68,10 @@ fun LiveSafetyScreen(
 
     val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         permissionVersion++
+    }
+
+    val microphonePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        model.setViewerMicrophoneEnabled(true, granted)
     }
 
     // Clear notification for this incident as soon as we enter
@@ -131,7 +136,10 @@ fun LiveSafetyScreen(
                     }
                 }
 
-                Text(connection, color = SaayaWhite.copy(alpha = 0.7f), fontSize = 12.sp)
+                Column {
+                    Text(connection, color = SaayaWhite.copy(alpha = 0.7f), fontSize = 12.sp)
+                    state.microphoneError?.let { Text(it, color = SaayaEmergencyRed, fontSize = 12.sp) }
+                }
 
                 IconButton(onClick = onBack) {
                     Icon(Icons.Default.Close, "Close", tint = SaayaWhite)
@@ -155,6 +163,27 @@ fun LiveSafetyScreen(
                         colors = IconButtonDefaults.iconButtonColors(containerColor = SaayaWhite.copy(alpha = 0.2f))
                     ) {
                         Icon(Icons.AutoMirrored.Filled.Chat, "Chat", tint = SaayaWhite)
+                    }
+
+                    if (state.role == "viewer") {
+                        IconButton(
+                            enabled = state.joined && !state.microphoneBusy,
+                            onClick = {
+                                val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                                if (!state.microphoneEnabled && !granted) {
+                                    microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
+                                } else {
+                                    model.setViewerMicrophoneEnabled(!state.microphoneEnabled, granted)
+                                }
+                            },
+                            colors = IconButtonDefaults.iconButtonColors(containerColor = SaayaWhite.copy(alpha = 0.2f))
+                        ) {
+                            Icon(
+                                if (state.microphoneEnabled) Icons.Default.Mic else Icons.Default.MicOff,
+                                if (state.microphoneEnabled) "Mute microphone" else "Unmute microphone",
+                                tint = SaayaWhite
+                            )
+                        }
                     }
 
                     val isPublisher = state.role == "publisher"
@@ -200,7 +229,7 @@ fun LiveSafetyScreen(
             visible = showChat,
             enter = slideInVertically(initialOffsetY = { it }),
             exit = slideOutVertically(targetOffsetY = { it }),
-            modifier = Modifier.align(Alignment.BottomCenter)
+            modifier = Modifier.align(Alignment.BottomCenter).imePadding().navigationBarsPadding()
         ) {
             Surface(
                 modifier = Modifier
@@ -209,7 +238,7 @@ fun LiveSafetyScreen(
                 shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
                 color = MaterialTheme.colorScheme.surface
             ) {
-                Column {
+                Column(Modifier.fillMaxSize()) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -236,7 +265,7 @@ fun LiveSafetyScreen(
                         onSend = { model.sendMessage() },
                         onLoadOlder = { model.loadOlderMessages(incidentId) },
                         userId = userId,
-                        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)
+                        modifier = Modifier.weight(1f).padding(horizontal = 16.dp)
                     )
                 }
             }

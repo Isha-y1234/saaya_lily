@@ -10,7 +10,7 @@ from pymongo.errors import PyMongoError
 
 from app.auth import CurrentUser, get_current_user
 from app.database import get_database
-from app.live_safety import authorized_incident
+from app.live_safety import authorized_incident, authorized_live_incident
 
 router = APIRouter(tags=["Incident chat"])
 
@@ -24,6 +24,17 @@ def serialize(document):
     return {"id": str(document["_id"]), "incidentId": document["incidentId"],
             "senderId": document["senderId"], "text": document["text"],
             "createdAt": document["createdAt"].isoformat()}
+
+
+def authorized_chat_incident(database, id, user_id):
+    # Preserve legacy/history access; active SOS viewers use the same current
+    # membership checks as LiveKit, without expanding evidence/report/AI access.
+    try:
+        return authorized_incident(database, id, user_id)
+    except HTTPException as error:
+        if error.status_code != 404:
+            raise
+        return authorized_live_incident(database, id, user_id)
 
 
 def history(database, id, before=None, after=None):
@@ -44,7 +55,7 @@ def history(database, id, before=None, after=None):
 @router.get("/incidents/{id}/chat/messages")
 def get_history(id: str, user: CurrentUser, response: Response,
                 before: str | None = Query(default=None), database=Depends(get_database)):
-    incident = authorized_incident(database, id, str(user["_id"]))
+    incident = authorized_chat_incident(database, id, str(user["_id"]))
     response.headers["Cache-Control"] = "no-store"
     messages = history(database, id, before=before)
     return {"messages": messages, "readOnly": incident["status"] != "ACTIVE",
@@ -57,7 +68,7 @@ def context(socket, id):
     credentials = HTTPAuthorizationCredentials(scheme=scheme, credentials=token) if scheme.lower() == "bearer" else None
     database = socket.app.state.database
     user = get_current_user(credentials, database)
-    return database, user, authorized_incident(database, id, str(user["_id"]))
+    return database, user, authorized_chat_incident(database, id, str(user["_id"]))
 
 
 def snapshot(socket, id, after):

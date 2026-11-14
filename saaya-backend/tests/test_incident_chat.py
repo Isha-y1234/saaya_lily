@@ -109,3 +109,39 @@ def test_two_connected_accounts_receive_persisted_messages_and_resume_cursor(cli
     with client.websocket_connect(f"/incidents/{id}/chat/ws?after={first['id']}", headers=viewer) as ws:
         assert len(ws.receive_json()["messages"]) == 100
         assert len(ws.receive_json()["messages"]) == 5
+
+
+@pytest.mark.parametrize("state,allowed", [("ACCEPTED", True), ("PENDING", False),
+    ("REJECTED", False), ("REVOKED", False)])
+def test_active_membership_viewer_can_send_without_bypassing_authorization(client, database, sign_in, state, allowed):
+    owner_id, owner, _ = sign_in("chat-member-owner")
+    viewer_id, viewer, _ = sign_in("chat-member-viewer")
+    database["trusted_contacts"].insert_one({"ownerId": owner_id, "invitedRecipientId": viewer_id,
+        "invitationId": "test-chat-invitation", "invitationStatus": state,
+        "decidedAt": datetime.now(timezone.utc) - timedelta(seconds=1)})
+    id = client.post("/incidents", headers=owner, json={}).json()["id"]
+    assert client.get(f"/incidents/{id}/chat/messages", headers=viewer).status_code == (200 if allowed else 404)
+    if not allowed:
+        with pytest.raises(WebSocketDisconnect):
+            with open_chat(client, id, viewer) as ws:
+                ws.receive_json()
+        return
+    with open_chat(client, id, owner) as sender, open_chat(client, id, viewer) as receiver:
+        sender.receive_json()
+        receiver.receive_json()
+        receiver.send_json({"text": "I can hear you"})
+        assert receiver.receive_json()["type"] == "sent"
+        message = receiver.receive_json()["messages"][0]
+        assert message["senderId"] == viewer_id
+        while True:
+            frame = sender.receive_json()
+            if frame["messages"]:
+                assert frame["messages"] == [message]
+                break
+        database["trusted_contacts"].documents[0]["invitationStatus"] = "REVOKED"
+        receiver.send_json({"text": "must be rejected"})
+        with pytest.raises(WebSocketDisconnect):
+            while True:
+                receiver.receive_json()
+    assert len(database["incident_messages"].documents) == 1
+    assert client.get(f"/incidents/{id}/chat/messages", headers=viewer).status_code == 404

@@ -6,6 +6,10 @@ import retrofit2.HttpException
 import retrofit2.Response
 
 class LiveSafetyRepository(private val api: LiveSafetyApiService) {
+    suspend fun enableViewerAudio(id: String) {
+        val response = api.enableViewerAudio(id)
+        if (!response.isSuccessful) throw HttpException(response)
+    }
     suspend fun activeIncidents() = api.activeIncidents().bodyOrThrow().incidents
     suspend fun status(id: String) = api.status(id).bodyOrThrow().also {
         require(it.incidentId == id && it.role in setOf("publisher", "viewer"))
