@@ -1,4 +1,7 @@
+from datetime import datetime, timezone
 from typing import Annotated
+
+from bson import ObjectId
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials
@@ -30,6 +33,23 @@ def active_live_incidents(user: CurrentUser, response: Response, database=Depend
     return IncidentsResponse(incidents=incidents)
 
 
+def authorized_viewers(database, incident):
+    """Sender-only roster of issued identities; clients intersect with connected room peers."""
+    viewers = []
+    for participant in database["livekit_participants"].find({"incidentId": incident["_id"], "revoked": False}):
+        recipient = participant["userId"]
+        if recipient == incident["ownerId"] or not ObjectId.is_valid(recipient):
+            continue
+        session = database["auth_sessions"].find_one({"tokenHash": participant["sessionHash"],
+            "userId": ObjectId(recipient), "expiresAt": {"$gt": datetime.now(timezone.utc)}})
+        if session is None or not may_join_live(database, incident, recipient):
+            continue
+        profile = database["users"].find_one({"_id": ObjectId(recipient)})
+        name = str((profile or {}).get("name") or "Trusted viewer")[:80]
+        viewers.append({"identity": participant["identity"], "name": name})
+    return viewers
+
+
 @router.get("/incidents/{id}/live")
 def live_status(id: str, user: CurrentUser, request: Request, response: Response,
                 verify_session: bool = Query(default=False, alias="verifySession"), database=Depends(get_database)):
@@ -48,7 +68,8 @@ def live_status(id: str, user: CurrentUser, request: Request, response: Response
     return {"incidentId": id, "active": incident["status"] == "ACTIVE",
             "sessionActive": session_active,
             "readiness": service.status,
-            "role": "publisher" if incident["ownerId"] == str(user["_id"]) else "viewer"}
+            "role": "publisher" if incident["ownerId"] == str(user["_id"]) else "viewer",
+            "viewers": authorized_viewers(database, incident) if session_active and incident["ownerId"] == str(user["_id"]) else []}
 
 
 @router.post("/incidents/{id}/live/join")

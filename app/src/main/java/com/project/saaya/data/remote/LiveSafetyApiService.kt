@@ -7,7 +7,9 @@ import retrofit2.http.Path
 import retrofit2.http.Query
 import com.project.saaya.data.model.IncidentsResponse
 
-data class LiveSafetyStatus(val incidentId: String, val active: Boolean, val readiness: String, val role: String, val sessionActive: Boolean = false)
+data class LiveSafetyViewer(val identity: String, val name: String)
+data class LiveSafetyStatus(val incidentId: String, val active: Boolean, val readiness: String, val role: String,
+    val sessionActive: Boolean = false, val viewers: List<LiveSafetyViewer>? = null)
 // Avoid a data class: generated toString() must never include a media credential.
 class LiveSafetyJoin(val incidentId: String, val url: String, val token: String, val role: String, val expiresIn: Int)
 

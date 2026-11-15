@@ -330,3 +330,31 @@ def test_history_rejoin_requires_authorization_open_session_and_existing_livekit
     client.patch(f"/incidents/{id}/end", headers=owner)
     assert client.post(f"/incidents/{id}/live/rejoin", headers=owner).status_code == 409
     assert live.created == rooms_before
+
+
+def test_sender_roster_only_contains_currently_authorized_viewer_sessions(client, database, sign_in, live):
+    _, owner, viewer, contact = pair(client, sign_in)
+    id = client.post("/incidents", headers=owner, json={}).json()["id"]
+    client.post(f"/incidents/{id}/live/join", headers=owner)
+    joined = client.post(f"/incidents/{id}/live/join", headers=viewer)
+    expected_identity = decode(joined)["sub"]
+    response = client.get(f"/incidents/{id}/live", headers=owner)
+    assert response.headers["cache-control"] == "no-store"
+    roster = response.json()["viewers"]
+    assert len(roster) == 1 and roster[0]["identity"] == expected_identity
+    assert set(roster[0]) == {"identity", "name"} and roster[0]["name"]
+    assert client.get(f"/incidents/{id}/live", headers=viewer).json()["viewers"] == []
+    _, stranger, _ = sign_in("roster-stranger")
+    assert client.get(f"/incidents/{id}/live", headers=stranger).status_code == 404
+    record = database["livekit_participants"].documents[1]
+    record["revoked"] = True
+    assert client.get(f"/incidents/{id}/live", headers=owner).json()["viewers"] == []
+    record["revoked"] = False
+    viewer_session = next(s for s in database["auth_sessions"].documents if s["tokenHash"] == record["sessionHash"])
+    expires_at = viewer_session["expiresAt"]
+    viewer_session["expiresAt"] = datetime.now(timezone.utc) - timedelta(seconds=1)
+    assert client.get(f"/incidents/{id}/live", headers=owner).json()["viewers"] == []
+    viewer_session["expiresAt"] = expires_at
+    client.delete(f"/notification-links/{contact['_id']}", headers=owner)
+    assert client.get(f"/incidents/{id}/live", headers=owner).json()["viewers"] == []
+    assert len(live.created) == 3 and not live.deleted

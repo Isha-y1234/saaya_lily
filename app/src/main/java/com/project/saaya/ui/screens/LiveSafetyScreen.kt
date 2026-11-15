@@ -9,6 +9,8 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -18,6 +20,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.People
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -33,6 +36,7 @@ import androidx.core.content.ContextCompat
 import com.project.saaya.live.LiveKitMediaClient
 import com.project.saaya.notifications.SosNotifications
 import com.project.saaya.ui.sos.LocalLiveSafetyViewModel
+import com.project.saaya.ui.state.connectedViewers
 import com.project.saaya.ui.theme.SaayaEmergencyRed
 import com.project.saaya.ui.theme.SaayaWhite
 import io.livekit.android.renderer.SurfaceViewRenderer
@@ -56,9 +60,13 @@ fun LiveSafetyScreen(
     val room by media.room.collectAsState()
     val video by media.video.collectAsState()
     val connection by media.connection.collectAsState()
+    val connected by media.participants.collectAsState()
+    val viewers = connectedViewers(connected, state.viewers)
 
     var wantsJoin by rememberSaveable(incidentId) { mutableStateOf(true) }
     var showChat by rememberSaveable { mutableStateOf(false) }
+    var showParticipants by rememberSaveable(incidentId) { mutableStateOf(false) }
+    var microphonePermissionPending by remember(incidentId) { mutableStateOf(false) }
     var retryTrigger by remember { mutableStateOf(0) }
 
     var permissionVersion by remember { mutableStateOf(0) }
@@ -72,7 +80,12 @@ fun LiveSafetyScreen(
     }
 
     val microphonePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        microphonePermissionPending = false
         model.setViewerMicrophoneEnabled(true, granted)
+    }
+
+    LaunchedEffect(connected, state.joined, state.role) {
+        if (state.joined && state.role == "publisher") model.refreshViewers()
     }
 
     // Clear notification for this incident as soon as we enter
@@ -147,10 +160,30 @@ fun LiveSafetyScreen(
                 }
             }
 
+            if (state.role == "viewer" && showChat) {
+                ViewerMicrophoneControl(
+                    microphoneEnabled = state.microphoneEnabled,
+                    enabled = state.joined && !state.microphoneBusy && !microphonePermissionPending &&
+                        (state.microphoneEnabled || connection == "Connected"),
+                    busy = state.microphoneBusy,
+                    permissionPending = microphonePermissionPending,
+                    onClick = {
+                        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                        if (!state.microphoneEnabled && !granted) {
+                            microphonePermissionPending = true
+                            microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
+                        } else {
+                            model.setViewerMicrophoneEnabled(!state.microphoneEnabled, granted)
+                        }
+                    },
+                    modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 12.dp)
+                )
+            }
+
             Spacer(Modifier.weight(1f))
 
             // Bottom Controls (Visible only when chat is hidden)
-            if (!showChat) {
+            if (!showChat && !showParticipants) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -164,27 +197,6 @@ fun LiveSafetyScreen(
                         colors = IconButtonDefaults.iconButtonColors(containerColor = SaayaWhite.copy(alpha = 0.2f))
                     ) {
                         Icon(Icons.AutoMirrored.Filled.Chat, "Chat", tint = SaayaWhite)
-                    }
-
-                    if (state.role == "viewer") {
-                        IconButton(
-                            enabled = state.joined && !state.microphoneBusy,
-                            onClick = {
-                                val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-                                if (!state.microphoneEnabled && !granted) {
-                                    microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
-                                } else {
-                                    model.setViewerMicrophoneEnabled(!state.microphoneEnabled, granted)
-                                }
-                            },
-                            colors = IconButtonDefaults.iconButtonColors(containerColor = SaayaWhite.copy(alpha = 0.2f))
-                        ) {
-                            Icon(
-                                if (state.microphoneEnabled) Icons.Default.Mic else Icons.Default.MicOff,
-                                if (state.microphoneEnabled) "Mute microphone" else "Unmute microphone",
-                                tint = SaayaWhite
-                            )
-                        }
                     }
 
                     val isPublisher = state.role == "publisher"
@@ -206,20 +218,32 @@ fun LiveSafetyScreen(
                     }
 
                     if (isPublisher) {
-                        IconButton(
-                            onClick = onEvidence,
-                            colors = IconButtonDefaults.iconButtonColors(containerColor = SaayaWhite.copy(alpha = 0.2f))
-                        ) {
-                            Icon(Icons.Default.Warning, "Evidence", tint = SaayaWhite)
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            IconButton(
+                                onClick = { showParticipants = true; model.refreshViewers() },
+                                colors = IconButtonDefaults.iconButtonColors(containerColor = SaayaWhite.copy(alpha = 0.2f))
+                            ) {
+                                Icon(Icons.Default.People, "Who's Joined", tint = SaayaWhite)
+                            }
+                            Text("Who's Joined (${viewers.size})", color = SaayaWhite, fontSize = 12.sp)
                         }
-                    } else {
-                        // Recipient can also access evidence screen (read-only)
-                        IconButton(
-                            onClick = onEvidence,
-                            colors = IconButtonDefaults.iconButtonColors(containerColor = SaayaWhite.copy(alpha = 0.2f))
-                        ) {
-                            Icon(Icons.Default.Warning, "Evidence", tint = SaayaWhite)
-                        }
+                    } else if (state.role == "viewer") {
+                        ViewerMicrophoneControl(
+                            microphoneEnabled = state.microphoneEnabled,
+                            enabled = state.joined && !state.microphoneBusy && !microphonePermissionPending &&
+                                (state.microphoneEnabled || connection == "Connected"),
+                            busy = state.microphoneBusy,
+                            permissionPending = microphonePermissionPending,
+                            onClick = {
+                                val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                                if (!state.microphoneEnabled && !granted) {
+                                    microphonePermissionPending = true
+                                    microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
+                                } else {
+                                    model.setViewerMicrophoneEnabled(!state.microphoneEnabled, granted)
+                                }
+                            }
+                        )
                     }
                 }
             }
@@ -272,6 +296,43 @@ fun LiveSafetyScreen(
             }
         }
 
+        AnimatedVisibility(
+            visible = showParticipants && state.role == "publisher",
+            enter = slideInVertically(initialOffsetY = { it }),
+            exit = slideOutVertically(targetOffsetY = { it }),
+            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxWidth().fillMaxHeight(0.6f),
+                shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+                color = MaterialTheme.colorScheme.surface
+            ) {
+                Column(Modifier.fillMaxSize()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Who's Joined (${viewers.size})", fontWeight = FontWeight.Bold)
+                        IconButton(onClick = { showParticipants = false }) {
+                            Icon(Icons.Default.Close, "Hide participants")
+                        }
+                    }
+                    HorizontalDivider()
+                    if (viewers.isEmpty()) Text("No authorized viewers connected.", Modifier.padding(16.dp))
+                    LazyColumn(Modifier.weight(1f).padding(horizontal = 16.dp)) {
+                        items(viewers, key = { it.identity }) { viewer ->
+                            ListItem(
+                                headlineContent = { Text(viewer.name) },
+                                supportingContent = { Text("Connected viewer") },
+                                leadingContent = { Icon(Icons.Default.People, contentDescription = null) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         // Permission check overlay
         if (!state.loading && !state.joined && !state.ended && state.role == "publisher" && !permissionsGranted()) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.8f)), contentAlignment = Alignment.Center) {
@@ -287,6 +348,45 @@ fun LiveSafetyScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ViewerMicrophoneControl(
+    microphoneEnabled: Boolean,
+    enabled: Boolean,
+    busy: Boolean,
+    permissionPending: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        IconButton(
+            onClick = onClick,
+            enabled = enabled,
+            modifier = Modifier.size(56.dp),
+            colors = IconButtonDefaults.iconButtonColors(
+                containerColor = if (microphoneEnabled) SaayaEmergencyRed else SaayaWhite,
+                contentColor = if (microphoneEnabled) SaayaWhite else Color.Black,
+                disabledContainerColor = SaayaWhite.copy(alpha = 0.2f),
+                disabledContentColor = SaayaWhite.copy(alpha = 0.6f)
+            )
+        ) {
+            Icon(
+                if (microphoneEnabled) Icons.Default.Mic else Icons.Default.MicOff,
+                contentDescription = if (microphoneEnabled) "Mute microphone" else "Unmute microphone"
+            )
+        }
+        Text(
+            when {
+                permissionPending -> "Allow microphone"
+                busy -> "Updating mic..."
+                microphoneEnabled -> "Mute mic"
+                else -> "Unmute mic"
+            },
+            color = SaayaWhite,
+            fontSize = 12.sp
+        )
     }
 }
 

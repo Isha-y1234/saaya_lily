@@ -26,6 +26,10 @@ class LiveKitMediaClient(private val context: Context) : SafetyMedia {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var events: Job? = null
     private var viewer = false
+    private val microphoneState = MutableStateFlow(false)
+    override val microphoneEnabled = microphoneState.asStateFlow()
+    private val connectedIdentities = MutableStateFlow<Set<String>>(emptySet())
+    val participants = connectedIdentities.asStateFlow()
     private val currentRoom = MutableStateFlow<Room?>(null)
     val room = currentRoom.asStateFlow()
     private val currentVideo = MutableStateFlow<VideoTrack?>(null)
@@ -50,6 +54,7 @@ class LiveKitMediaClient(private val context: Context) : SafetyMedia {
                     else -> Unit
                 }
                 
+                updateParticipantState(room)
                 // Track update logic:
                 // If I am the publisher (sender), show my local video.
                 // If I am the subscriber (recipient), show the remote video from the sender.
@@ -71,7 +76,22 @@ class LiveKitMediaClient(private val context: Context) : SafetyMedia {
             currentVideo.value = room.localParticipant.trackPublications.values
                 .mapNotNull { it.track as? VideoTrack }.firstOrNull()
         }
+        updateParticipantState(room)
         connectionState.value = "Connected"
+    }
+
+    private fun updateParticipantState(room: Room) {
+        if (currentRoom.value !== room) return
+        if (connectionState.value == "Disconnected") {
+            microphoneState.value = false
+            connectedIdentities.value = emptySet()
+        } else {
+            microphoneState.value = room.localParticipant.trackPublications.values.any {
+                it.source == Track.Source.MICROPHONE && !it.muted
+            }
+            connectedIdentities.value = if (connectionState.value == "Reconnecting") emptySet()
+                else room.remoteParticipants.keys.map { it.value }.toSet()
+        }
     }
 
     override suspend fun setViewerMicrophoneEnabled(enabled: Boolean) {
@@ -90,11 +110,17 @@ class LiveKitMediaClient(private val context: Context) : SafetyMedia {
                 }
             }
         }
-        check(room.localParticipant.setMicrophoneEnabled(enabled)) { "Microphone change failed" }
+        try {
+            check(room.localParticipant.setMicrophoneEnabled(enabled)) { "Microphone change failed" }
+        } finally {
+            updateParticipantState(room)
+        }
     }
 
     override fun disconnect() {
         viewer = false
+        microphoneState.value = false
+        connectedIdentities.value = emptySet()
         events?.cancel()
         events = null
         currentVideo.value = null

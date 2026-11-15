@@ -3,16 +3,22 @@ package com.project.saaya.ui.state
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.project.saaya.data.repository.*
+import com.project.saaya.data.remote.LiveSafetyViewer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import retrofit2.HttpException
 
+fun connectedViewers(identities: Set<String>, authorized: List<LiveSafetyViewer>): List<LiveSafetyViewer> =
+    authorized.filter { it.identity in identities }.distinctBy { it.identity }.sortedBy { it.name }
+
 interface SafetyMedia {
+    val microphoneEnabled: StateFlow<Boolean>
     suspend fun connect(url: String, token: String, video: Boolean, audio: Boolean)
     suspend fun setViewerMicrophoneEnabled(enabled: Boolean)
     fun disconnect()
@@ -34,6 +40,7 @@ data class LiveSafetyState(
     val hasOlderMessages: Boolean = true,
     val olderMessagesLoading: Boolean = false,
     val chatDraft: String = "",
+    val viewers: List<LiveSafetyViewer> = emptyList(),
     val microphoneEnabled: Boolean = false,
     val microphoneBusy: Boolean = false,
     val microphoneError: String? = null,
@@ -51,7 +58,31 @@ class LiveSafetyViewModel(
     private var connection: Job? = null
     private var chatJob: Job? = null
     private var microphoneJob: Job? = null
+    private var viewerRefresh: Job? = null
     private var currentIncidentId: String? = null
+
+    init {
+        viewModelScope.launch {
+            media.microphoneEnabled.collect { enabled ->
+                state.value = state.value.copy(microphoneEnabled = enabled)
+            }
+        }
+    }
+
+    fun refreshViewers() {
+        val id = currentIncidentId ?: return
+        if (!state.value.joined || state.value.role != "publisher") return
+        viewerRefresh?.cancel()
+        viewerRefresh = viewModelScope.launch {
+            try {
+                val status = repository.status(id)
+                if (currentIncidentId == id && state.value.joined) {
+                    state.value = state.value.copy(viewers = if (status.active && status.role == "publisher") status.viewers.orEmpty() else emptyList())
+                }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { state.value = state.value.copy(viewers = emptyList()) }
+        }
+    }
 
     fun join(incidentId: String, publishingPermission: Boolean, rejoinOnly: Boolean = false) {
         if (state.value.loading || (state.value.joined && currentIncidentId == incidentId)) return
@@ -91,7 +122,8 @@ class LiveSafetyViewModel(
                     audio = credential.role == "publisher"
                 )
                 state.value = state.value.copy(loading = false, joined = true, role = status.role,
-                    microphoneEnabled = false, microphoneBusy = false, microphoneError = null)
+                    microphoneEnabled = media.microphoneEnabled.value, microphoneBusy = false, microphoneError = null,
+                    viewers = if (status.role == "publisher") status.viewers.orEmpty() else emptyList())
 
                 // Connect Chat
                 connectChat(incidentId)
@@ -112,6 +144,7 @@ class LiveSafetyViewModel(
                         handleSessionEnd(incidentId)
                         return@launch
                     }
+                    state.value = state.value.copy(viewers = if (current.role == "publisher") current.viewers.orEmpty() else emptyList())
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -131,10 +164,11 @@ class LiveSafetyViewModel(
 
     private fun handleSessionEnd(incidentId: String) {
         microphoneJob?.cancel()
+        viewerRefresh?.cancel()
         media.disconnect()
         chatJob?.cancel()
         onSessionEnded(incidentId)
-        state.value = state.value.copy(ended = true, joined = false, loading = false, error = null, chatConnected = false)
+        state.value = state.value.copy(ended = true, joined = false, loading = false, error = null, chatConnected = false, viewers = emptyList())
     }
 
     private fun connectChat(id: String) {
@@ -201,7 +235,7 @@ class LiveSafetyViewModel(
             try {
                 if (enabled) repository.enableViewerAudio(id)
                 media.setViewerMicrophoneEnabled(enabled)
-                state.value = state.value.copy(microphoneEnabled = enabled)
+                state.value = state.value.copy(microphoneEnabled = media.microphoneEnabled.value)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -252,6 +286,8 @@ class LiveSafetyViewModel(
         chatJob?.cancel()
         microphoneJob?.cancel()
         microphoneJob = null
+        viewerRefresh?.cancel()
+        viewerRefresh = null
         connection = null
         chatJob = null
         media.disconnect()
