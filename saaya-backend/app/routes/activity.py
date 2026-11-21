@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 from pymongo.errors import DuplicateKeyError
 
-from app import analysis
+from app import activity_adaption, analysis
 from app.auth import CurrentUser
 from app.database import get_database
 
@@ -54,6 +54,7 @@ class Run(BaseModel):
     model_config = ConfigDict(extra="forbid")
     assetIds: list[str] = Field(default_factory=list, max_length=5)
     consent: Literal[True]
+    retry: bool = False
 
 
 def private(response: Response):
@@ -259,9 +260,15 @@ def run(eid: str, body: Run, user: CurrentUser, request: Request, db=Depends(get
     if previous and previous.get("retryAfter") and previous["retryAfter"] > now:
         return public(item)
     analysis.rate_limit(db, "activity:" + item["ownerId"])
-    stages = (previous or {}).get("stages", [])
+    failed = previous and previous["state"] == "FAILED"
+    attempt = (previous or {}).get("attempt", 0)
+    if failed and (not body.retry or attempt >= 2):
+        return public(item)
+    stages = [] if failed else (previous or {}).get("stages", [])
+    if failed:
+        attempt += 1
     state = {"assetIds": ids, "stages": stages, "state": "RUNNING", "leaseUntil": now + timedelta(seconds=120),
-             "consentedAt": (previous or {}).get("consentedAt", now)}
+             "consentedAt": (previous or {}).get("consentedAt", now), "attempt": attempt}
     collection = db["activity_evidence"]
     query = {"_id": item["_id"], "state": "COMPLETE", "analysisRevision": item.get("analysisRevision")}
     revision = ObjectId()
@@ -280,7 +287,7 @@ def run(eid: str, body: Run, user: CurrentUser, request: Request, db=Depends(get
             payload = {"kind": kind, "model": analysis.VISION if kind == "frame" else analysis.AUDIO,
                        "url": storage.get_url(asset), "size": asset["fileSize"], "sha256": asset["sha256"],
                        "versionId": asset["versionId"]}
-            if not analysis.atomic_allow(db, f"activity:{eid}:{asset['_id']}", 700 if kind == "frame" else 100,
+            if not analysis.atomic_allow(db, f"activity:{item['_id']}:{asset['_id']}:{attempt}", 700 if kind == "frame" else 100,
                                          analysis.limit("AI_DAILY_NEURONS", 8000, 1, 9000), item["ownerId"]):
                 raise HTTPException(429, "Cloudflare analysis budget exhausted")
             result = analysis.invoke(payload)
@@ -291,13 +298,16 @@ def run(eid: str, body: Run, user: CurrentUser, request: Request, db=Depends(get
                 state.update(state="PAUSED", reason=result.get("reason"))
             else:
                 stages = [*stages, {"kind": kind, "offsetMs": asset["offsetMs"], "status": result.get("status"),
+                                    "sourceTimestamp": (item["capturedAt"] + timedelta(milliseconds=asset["offsetMs"])).isoformat(),
                                     "result": result.get("result"), "reason": result.get("reason")}]
                 state.update(state="READY", stages=stages)
         except HTTPException as error:
             state.update(state="PAUSED", reason=error.detail)
     else:
         if assets and not any(stage["status"] == "ok" for stage in stages):
-            state.update(state="PARTIAL", reason="Cloudflare produced no usable media results. No interpretation was generated.")
+            uncertain = any(stage["status"] == "uncertain" for stage in stages)
+            state.update(state="UNCERTAIN" if uncertain else "FAILED",
+                         reason="Cloudflare produced no usable media results. No interpretation was generated.")
         else:
             summarize(db, item, state)
     if state["state"] == "PAUSED":
@@ -314,23 +324,33 @@ def summarize(db, item, state):
                           "notes": item["details"],
                           "coverage": "This is a standalone Activity capture. Notes are user statements. Only listed stages were processed.",
                           "stages": [{"kind": stage["kind"], "offsetMs": stage["offsetMs"],
+                                      "sourceTimestamp": stage.get("sourceTimestamp"),
                                       "status": stage["status"],
                                       "unverifiedResult": json.dumps(stage.get("result"), ensure_ascii=False)[:500]}
                                      for stage in stages]}, ensure_ascii=False)
+    missing_audio = item["kind"] == "video" and not any(
+        stage["kind"] == "audio" and stage["status"] == "ok" for stage in stages)
+    partial = missing_audio or any(stage["status"] != "ok" for stage in stages)
+    coverage_reason = "Video audio was unavailable or omitted." if missing_audio else None
+    interpreted = activity_adaption.interpret(context, str(item["_id"]))
+    if interpreted is not None:
+        state.update(state="PARTIAL" if partial else "COMPLETE", report=interpreted, reason=coverage_reason)
+        return
     try:
         analysis.cloud_configuration()
-        if not analysis.atomic_allow(db, f"activity:{item['_id']}:report", 1200,
+        if not analysis.atomic_allow(db, f"activity:{item['_id']}:report:{state['attempt']}", 1200,
                                      analysis.limit("AI_DAILY_NEURONS", 8000, 1, 9000), item["ownerId"]):
             raise HTTPException(429, "Cloudflare analysis budget exhausted")
         result = analysis.invoke({"kind": "report", "model": analysis.TEXT, "context": context})
         if result.get("status") == "ok":
-            state.update(state="PARTIAL" if any(stage["status"] != "ok" for stage in stages) else "COMPLETE",
-                         report=result["result"], reason=result.get("reason"))
+            state.update(state="PARTIAL" if partial else "COMPLETE",
+                         report=result["result"], reason=coverage_reason or result.get("reason"))
         elif result.get("status") in ("quota", "retry"):
             state.update(state="PAUSED", reason=result.get("reason"))
         elif result.get("status") == "uncertain":
             state.update(state="UNCERTAIN", reason=result.get("reason"))
         else:
-            state.update(state="PARTIAL", reason=result.get("reason") or "Cloudflare returned no usable analysis.")
+            state.update(state="PARTIAL" if stages else "FAILED",
+                         reason=result.get("reason") or "Cloudflare returned no usable analysis.")
     except HTTPException as error:
         state.update(state="PAUSED", reason=error.detail)

@@ -114,6 +114,12 @@ fun SaayaNavHost(
     }
     key(user.id, "profile-safety-settings-v2") {
         val navController = rememberNavController()
+        val activityApi = remember(authViewModel.retrofit) {
+            authViewModel.retrofit.create(com.project.saaya.data.remote.ActivityEvidenceApi::class.java)
+        }
+        LaunchedEffect(user.id, activityApi) {
+            com.project.saaya.data.repository.ActivityUploadWork.recover(activityContext, user.id, activityApi)
+        }
         FcmRegistrationEffect(user.id, currentProfile.onboardingComplete)
         val notificationApi = remember(authViewModel.retrofit) {
             authViewModel.retrofit.create(NotificationApiService::class.java)
@@ -316,9 +322,6 @@ fun SaayaNavHost(
             }
 
             composable(Routes.Activity) {
-                val activityApi = remember(authViewModel.retrofit) {
-                    authViewModel.retrofit.create(com.project.saaya.data.remote.ActivityEvidenceApi::class.java)
-                }
                 key(user.id) { ActivityScreen(
                     userProfile = currentProfile,
                     userId = user.id,

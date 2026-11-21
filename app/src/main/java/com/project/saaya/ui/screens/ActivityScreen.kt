@@ -46,6 +46,11 @@ import com.google.android.gms.location.LocationServices
 import com.project.saaya.data.model.UserProfile
 import com.project.saaya.data.remote.*
 import com.project.saaya.data.repository.ActivityEvidenceRepository
+import com.project.saaya.data.repository.ActivityUploadWork
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
+import com.project.saaya.data.repository.ActivityAiReport
+import com.project.saaya.data.repository.activityCoordinates
 import com.project.saaya.data.repository.NativeWavRecorder
 import com.project.saaya.data.repository.activityExtension
 import com.project.saaya.ui.components.HomeTab
@@ -100,10 +105,16 @@ fun ActivityScreen(
     var saving by remember { mutableStateOf(false) }
     var recording by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
-    var pending by remember { mutableStateOf(emptyList<ActivityCapture>()) }
+    var pending by remember { mutableStateOf(emptyList<ActivityEvidenceRepository.Entry>()) }
+    val uploadFlow = remember(context, userId) {
+        WorkManager.getInstance(context).getWorkInfosByTagFlow(ActivityUploadWork.ownerTag(userId))
+    }
+    val uploads by uploadFlow.collectAsState(initial = emptyList())
     var saved by remember { mutableStateOf(emptyList<ActivityItem>()) }
     var cursor by remember { mutableStateOf<String?>(null) }
     var selectedId by rememberSaveable(userId) { mutableStateOf<String?>(null) }
+    var reportId by rememberSaveable(userId) { mutableStateOf<String?>(null) }
+    var exportId by rememberSaveable(userId) { mutableStateOf<String?>(null) }
     var consent by rememberSaveable(userId, selectedId) { mutableStateOf(false) }
     var preview by remember(userId, selectedId) { mutableStateOf<File?>(null) }
     var archiveTarget by remember { mutableStateOf<ActivityItem?>(null) }
@@ -117,7 +128,7 @@ fun ActivityScreen(
     var details by rememberSaveable(userId) { mutableStateOf("") }
     var latitude by rememberSaveable(userId) { mutableStateOf<Double?>(null) }
     var longitude by rememberSaveable(userId) { mutableStateOf<Double?>(null) }
-    var progress by remember { mutableStateOf<Int?>(null) }
+    var analysisProgress by remember { mutableStateOf<String?>(null) }
 
     val callSosContact = rememberSosCallAction(phoneNumber = userProfile.sosContactNumber, onError = { status = it })
 
@@ -147,7 +158,7 @@ fun ActivityScreen(
             }
             catch (_: OutOfMemoryError) { status = "This device could not process the media. The capture is preserved." }
             catch (_: Exception) { status = message }
-            finally { progress = null; saving = false }
+            finally { saving = false }
         }
     }
 
@@ -160,6 +171,28 @@ fun ActivityScreen(
         latitude = null
         longitude = null
         return id
+    }
+
+    val exportReport = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        val item = saved.firstOrNull { it.id == exportId }
+        exportId = null
+        if (uri != null && item != null) perform("Could not save the AI report PDF.") {
+            withContext(Dispatchers.IO) {
+                val temp = File.createTempFile("activity-report-", ".pdf", context.cacheDir)
+                try {
+                    temp.outputStream().use { ActivityAiReport.write(item, it) }
+                    requireNotNull(context.contentResolver.openOutputStream(uri, "wt")).use { output ->
+                        temp.inputStream().use { it.copyTo(output) }
+                    }
+                } finally { temp.delete() }
+            }
+            status = "AI report PDF saved."
+        }
+    }
+
+    fun downloadReport(item: ActivityItem) {
+        exportId = item.id
+        exportReport.launch("SAAYA-Activity-${item.id.takeLast(8)}.pdf")
     }
 
     fun captureTemp(id: String, kind: String) = File(context.cacheDir,
@@ -274,7 +307,10 @@ fun ActivityScreen(
         val id = draftId
         val client = LocationServices.getFusedLocationProviderClient(context)
         runCatching {
-            client.getCurrentLocation(com.google.android.gms.location.Priority.PRIORITY_BALANCED_POWER_ACCURACY, null)
+            val precise = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            val priority = if (precise) com.google.android.gms.location.Priority.PRIORITY_HIGH_ACCURACY
+                else com.google.android.gms.location.Priority.PRIORITY_BALANCED_POWER_ACCURACY
+            client.getCurrentLocation(priority, null)
                 .addOnSuccessListener { location: Location? ->
                     if (draftId == id && draftOpen) {
                         latitude = location?.latitude
@@ -284,8 +320,8 @@ fun ActivityScreen(
                 }.addOnFailureListener { status = "Location unavailable. You can save without it." }
         }.onFailure { status = "Location unavailable. You can save without it." }
     }
-    val locationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        if (it) requestLocation() else status = "Location permission was declined."
+    val locationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        if (it.values.any { granted -> granted }) requestLocation() else status = "Location permission was declined."
     }
 
     DisposableEffect(lifecycle, audioStop) {
@@ -295,7 +331,23 @@ fun ActivityScreen(
         lifecycle.addObserver(observer)
         onDispose { audioStop.set(true); lifecycle.removeObserver(observer) }
     }
-    LaunchedEffect(repository) { perform("Could not load Activity. Local captures are still available.") { refresh() } }
+    LaunchedEffect(repository, uploads.filter { it.state == WorkInfo.State.SUCCEEDED }.map { it.id }.toSet()) {
+        try { refresh() }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { status = "Could not refresh cloud evidence. Local captures are still available." }
+    }
+
+    fun saveAndQueueDraft() {
+        val id = draftId ?: return
+        val size = if (draftKind == "note") 0 else repository.media(id, draftKind).length()
+        val capture = ActivityCapture(id, draftKind, draftTime, details, latitude, longitude, size)
+        perform("Could not save capture details.") {
+            repository.save(capture, queued = true)
+            pending = repository.pending()
+            draftOpen = false
+            ActivityUploadWork.enqueue(context, userId, id)
+        }
+    }
 
     Scaffold(
         containerColor = SaayaWhite,
@@ -478,24 +530,38 @@ fun ActivityScreen(
 
                 item {
                     if (saving) LinearProgressIndicator(Modifier.fillMaxWidth())
-                    progress?.let { Text("Uploading $it%", fontSize = 10.sp) }
                     status?.let { Text(it, fontSize = 10.sp) }
                     if (!saving && pending.isEmpty() && saved.isEmpty()) {
                         Text("Saved captures will appear here.", fontSize = 10.sp, color = SaayaTextSecondary)
                     }
                     TextButton(enabled = !saving, onClick = { perform("Could not refresh Activity.") { refresh() } }) { Text("Refresh", fontSize = 10.sp) }
                 }
-                items(pending.filter { local -> saved.none { it.requestId == local.requestId } }, key = { it.requestId }) { capture ->
+                items(pending.filter { local -> saved.none { it.requestId == local.capture.requestId } }, key = { it.capture.requestId }) { entry ->
+                    val capture = entry.capture
                     ActivityRecordCard(
-                        record = activityRecord(capture.kind, capture.details, capture.capturedAt, capture.latitude, "Saved on phone"),
+                        record = activityRecord(capture.kind, capture.details, capture.capturedAt, capture.latitude,
+                            activitySyncStatus(entry.queued, uploads.filter { ActivityUploadWork.captureTag(capture.requestId) in it.tags })),
                         onClick = { selectedLocal = capture }
                     )
                 }
                 items(saved, key = { it.id }) { item ->
-                    ActivityRecordCard(
-                        record = activityRecord(item.kind, item.details, item.capturedAt, item.latitude, analysisStatus(item.analysis?.state)),
-                        onClick = { selectedId = item.id }
-                    )
+                    Column {
+                        ActivityRecordCard(
+                            record = activityRecord(item.kind, item.details, item.capturedAt, item.latitude,
+                                if (item.kind == "note") "Synced" else "Uploaded"),
+                            onClick = { selectedId = item.id }
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            if (item.analysis.hasActivityReport()) {
+                                TextButton(enabled = !saving, onClick = { reportId = item.id }) { Text("View AI Report") }
+                                TextButton(enabled = !saving, onClick = { downloadReport(item) }) { Text("Download AI Report") }
+                            } else {
+                                TextButton(enabled = !saving, onClick = { selectedId = item.id }) {
+                                    Text(if (item.analysis?.state in setOf("PAUSED", "FAILED")) "Retry AI analysis" else "Analyse with AI")
+                                }
+                            }
+                        }
+                    }
                 }
                 cursor?.let { next ->
                     item { TextButton(enabled = !saving, onClick = { perform("Could not load more captures.") { refresh(next) } }) { Text("Load more") } }
@@ -548,33 +614,26 @@ fun ActivityScreen(
     }
 
     if (draftOpen) AlertDialog(
-        onDismissRequest = { draftOpen = false },
+            onDismissRequest = { if (!saving) draftOpen = false },
         title = { Text(if (draftKind == "note") "Note" else "Capture details") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(displayTime(draftTime))
-                OutlinedTextField(value = details, onValueChange = { details = it.take(2000) }, label = { Text("Details") })
-                if (latitude != null) Text("Location attached")
+                OutlinedTextField(value = details, onValueChange = { details = it.take(2000) },
+                    label = { Text(if (draftKind == "note") "Note" else "Description (optional)") })
+                activityCoordinates(latitude, longitude)?.let { Text(it) }
                 status?.let { Text(it) }
                 TextButton(onClick = {
                     if (latitude != null) { latitude = null; longitude = null }
                     else if (ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED)
                         requestLocation()
-                    else locationPermission.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+                    else locationPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
                 }) { Text(if (latitude == null) "Attach current location" else "Remove location") }
             }
         },
         confirmButton = {
-            TextButton(enabled = !saving && (draftKind != "note" || details.isNotBlank()), onClick = {
-                val id = requireNotNull(draftId)
-                val size = if (draftKind == "note") 0 else repository.media(id, draftKind).length()
-                val capture = ActivityCapture(id, draftKind, draftTime, details, latitude, longitude, size)
-                perform("Could not save capture details.") {
-                    repository.save(capture)
-                    draftOpen = false
-                    pending = repository.pending()
-                }
-            }) { Text("Save on phone") }
+                TextButton(enabled = !saving && (draftKind != "note" || details.isNotBlank()),
+                    onClick = ::saveAndQueueDraft) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = { draftOpen = false }) { Text("Close") } }
     )
@@ -587,8 +646,8 @@ fun ActivityScreen(
             text = {
                 Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(displayTime(item.capturedAt))
-                    if (item.details.isNotBlank()) SelectionContainer { Text(item.details) }
-                    if (item.latitude != null) Text(String.format(Locale.US, "%.5f, %.5f", item.latitude, item.longitude))
+                    if (item.details.isNotBlank()) SelectionContainer { Text("User description\n${item.details}") }
+                    activityCoordinates(item.latitude, item.longitude)?.let { Text(it) }
                     if (item.mediaType != null) {
                         TextButton(enabled = !saving, onClick = { perform("Could not open this private capture.") { preview = repository.preview(item) } }) {
                             Text("Load preview")
@@ -598,34 +657,58 @@ fun ActivityScreen(
                     Text(analysisStatus(job?.state), style = MaterialTheme.typography.titleMedium)
                     job?.reason?.let { Text(it) }
                     job?.stages?.filter { it.status != "ok" }?.forEach { it.reason?.let { reason -> Text(reason) } }
-                    job?.report?.let { report ->
-                        Text("AI-generated · unverified")
-                        listOf("Observations" to report.observations, "Interpretations" to report.interpretations,
-                            "Uncertainties" to report.uncertainties).forEach { (label, lines) ->
-                            if (lines.isNotEmpty()) { Text(label); lines.forEach { Text(it) } }
-                        }
+                    if (job.hasActivityReport()) {
+                        TextButton(enabled = !saving, onClick = { selectedId = null; reportId = item.id }) { Text("View AI Report") }
+                        TextButton(enabled = !saving, onClick = { downloadReport(item) }) { Text("Download AI Report") }
                     }
                     if (job?.state !in setOf("COMPLETE", "PARTIAL", "UNCERTAIN")) {
                         Row {
                             Checkbox(checked = consent, onCheckedChange = { consent = it }, enabled = !saving)
-                            Text("Allow selected media, derived observations and notes to be processed by cloud AI.")
+                            Text("Allow Cloudflare to analyse selected evidence and the configured SAAYA model to interpret derived findings and notes.")
                         }
-                        TextButton(enabled = consent && !saving, onClick = {
+                        TextButton(enabled = consent && !saving && !(job?.state == "FAILED" && job.attempt >= 2), onClick = {
                             perform(if (item.kind == "audio") "Audio analysis could not start. Verify Cloudflare WAV support and retry."
                                 else "Could not advance analysis. Refresh and retry.") {
-                                val assets = job?.assetIds ?: repository.prepare(item)
-                                val updated = api.analyze(item.id, ActivityRun(assets))
-                                saved = saved.map { if (it.id == updated.id) updated else it }
+                                try {
+                                    analysisProgress = "Preparing evidence…"
+                                    val assets = job?.assetIds ?: repository.prepare(item)
+                                    val retry = job?.state == "FAILED"
+                                    val steps = assets.size + 1 - if (retry) 0 else (job?.stages?.size ?: 0)
+                                    repeat(steps) {
+                                        analysisProgress = "Analysing step ${it + 1} of $steps…"
+                                        val updated = api.analyze(item.id, ActivityRun(assets, retry = retry && it == 0))
+                                        saved = saved.map { if (it.id == updated.id) updated else it }
+                                        if (updated.analysis?.state != "READY") return@perform
+                                    }
+                                } finally { analysisProgress = null }
                             }
-                        }) { Text(if (job == null) "Start analysis" else "Continue analysis") }
+                        }) { Text(when (job?.state) { null -> "Analyse with AI"; "PAUSED", "FAILED" -> "Retry analysis"; else -> "Continue analysis" }) }
+                        if (job?.state == "FAILED" && job.attempt >= 2) Text("Retry limit reached.")
                     }
                     if (saving) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    analysisProgress?.let { Text(it) }
                     status?.let { Text(it) }
                 }
             },
             confirmButton = { TextButton(enabled = !saving, onClick = { selectedId = null }) { Text("Close") } },
             dismissButton = { TextButton(enabled = !saving, onClick = { archiveTarget = item }) { Text("Archive") } }
         )
+    }
+    saved.firstOrNull { it.id == reportId && it.analysis.hasActivityReport() }?.let { item ->
+        AlertDialog(onDismissRequest = { if (!saving) reportId = null }, title = { Text("AI report") },
+            text = {
+                SelectionContainer {
+                    Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ActivityAiReport.content(item).forEach { paragraph ->
+                            Text(paragraph.text, style = if (paragraph.title) MaterialTheme.typography.titleSmall
+                                else MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(enabled = !saving, onClick = { downloadReport(item) }) { Text("Download AI Report") } },
+            dismissButton = { TextButton(enabled = !saving, onClick = { reportId = null }) { Text("Close") } })
     }
     archiveTarget?.let { item ->
         AlertDialog(onDismissRequest = { archiveTarget = null }, title = { Text("Archive capture?") },
@@ -641,7 +724,11 @@ fun ActivityScreen(
             }) { Text("Archive") } },
             dismissButton = { TextButton(onClick = { archiveTarget = null }) { Text("Cancel") } })
     }
-    selectedLocal?.let { capture ->
+        selectedLocal?.let { capture ->
+            val entry = pending.firstOrNull { it.capture.requestId == capture.requestId }
+            val synced = saved.firstOrNull { it.requestId == capture.requestId }
+            val sync = if (synced != null) "Uploaded" else activitySyncStatus(entry?.queued != false,
+                uploads.filter { ActivityUploadWork.captureTag(capture.requestId) in it.tags })
         AlertDialog(
             onDismissRequest = { if (!saving) selectedLocal = null },
             title = { Text(capture.kind.replaceFirstChar { it.titlecase() }) },
@@ -649,12 +736,13 @@ fun ActivityScreen(
                 Column {
                     Text(displayTime(capture.capturedAt))
                     if (capture.details.isNotBlank()) Text(capture.details)
-                    Text("Saved on this phone")
-                    if (capture.kind != "note") TextButton(enabled = !saving, onClick = {
+                    activityCoordinates(capture.latitude, capture.longitude)?.let { Text(it) }
+                    Text(sync)
+                    if (capture.kind != "note" && (entry != null || synced != null)) TextButton(enabled = !saving, onClick = {
                         selectedLocal = null
-                        localPreview = capture
+                        if (synced != null) selectedId = synced.id else localPreview = capture
                     }) { Text("Preview") }
-                    if (repository.canEdit(capture.requestId)) {
+                    if (entry?.queued == false) {
                         TextButton(enabled = !saving, onClick = {
                             selectedLocal = null
                             draftId = capture.requestId
@@ -673,17 +761,7 @@ fun ActivityScreen(
                     status?.let { Text(it) }
                 }
             },
-            confirmButton = {
-                TextButton(enabled = !saving && !recording, onClick = {
-                    perform("Upload could not be confirmed. Your local capture is preserved.") {
-                        val item = repository.upload(capture) { value -> scope.launch { progress = (value * 100).toInt() } }
-                        saved = listOf(item) + saved.filterNot { it.id == item.id }
-                        pending = repository.pending()
-                        selectedLocal = null
-                    }
-                }) { Text("Upload / retry") }
-            },
-            dismissButton = { TextButton(enabled = !saving, onClick = { selectedLocal = null }) { Text("Close") } }
+            confirmButton = { TextButton(enabled = !saving, onClick = { selectedLocal = null }) { Text("Close") } }
         )
     }
     localPreview?.let { capture ->
@@ -713,6 +791,16 @@ private data class ActivityRecord(
     val evidence: String,
     val type: String
 )
+
+private fun activitySyncStatus(queued: Boolean, work: List<WorkInfo>): String = when {
+    !queued -> "Draft · finish details"
+    work.any { it.state == WorkInfo.State.RUNNING } -> "Uploading"
+    work.any { !it.state.isFinished && it.runAttemptCount > 0 } -> "Failed · will retry"
+    work.any { !it.state.isFinished } -> "Pending"
+    work.any { it.state == WorkInfo.State.SUCCEEDED } -> "Uploaded"
+    work.any { it.state == WorkInfo.State.FAILED } -> "Failed · kept on phone"
+    else -> "Pending"
+}
 
 private fun activityRecord(kind: String, details: String, capturedAt: String, latitude: Double?, status: String): ActivityRecord {
     val type = kind.replaceFirstChar { it.titlecase() }
@@ -847,8 +935,13 @@ private fun analysisStatus(state: String?): String = when (state) {
     "UNCERTAIN" -> "Analysis outcome unverified"
     "RUNNING" -> "Analysis running"
     "PAUSED" -> "Analysis paused"
+    "FAILED" -> "Analysis failed"
     else -> "More analysis steps available"
 }
+
+private fun ActivityAnalysis?.hasActivityReport(): Boolean =
+    this != null && state in setOf("COMPLETE", "PARTIAL", "UNCERTAIN") &&
+        (report != null || stages.any { it.status == "ok" && it.result != null })
 
 @Composable
 private fun ActivityPreview(file: File, kind: String) {

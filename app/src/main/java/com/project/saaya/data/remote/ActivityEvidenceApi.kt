@@ -26,7 +26,9 @@ data class ActivityItem(
     val longitude: Double?,
     val fileSize: Long,
     val mediaType: String?,
-    val analysis: ActivityAnalysis?
+    val analysis: ActivityAnalysis?,
+    val state: String? = null,
+    val uploadedAt: String? = null
 )
 
 data class ActivityAnalysis(
@@ -34,14 +36,31 @@ data class ActivityAnalysis(
     val assetIds: List<String>,
     val stages: List<ActivityStage>,
     val reason: String?,
-    val report: ActivityReport?
+    val report: ActivityReport?,
+    val attempt: Int = 0
 )
 
-data class ActivityStage(val kind: String, val status: String, val reason: String?)
+data class ActivityStage(
+    val kind: String,
+    val status: String,
+    val reason: String?,
+    val offsetMs: Long?,
+    val sourceTimestamp: String?,
+    val result: ActivityStageResult?
+)
+data class ActivityStageResult(
+    val observations: List<String>?,
+    val uncertainties: List<String>?,
+    val text: String?,
+    val words: List<ActivityWord>?,
+    val timestampDisclosure: String?
+)
+data class ActivityWord(val word: String, val start: Double, val end: Double)
 data class ActivityReport(
     val observations: List<String>,
     val interpretations: List<String>,
-    val uncertainties: List<String>
+    val uncertainties: List<String>,
+    val provider: String? = null
 )
 
 data class ActivityPage(val items: List<ActivityItem>, val nextBefore: String?)
@@ -56,7 +75,7 @@ data class ActivityGrant(
 }
 
 data class ActivityAsset(val kind: String, val fileSize: Long, val offsetMs: Long, val sha256: String, val consent: Boolean = true)
-data class ActivityRun(val assetIds: List<String>, val consent: Boolean = true)
+data class ActivityRun(val assetIds: List<String>, val consent: Boolean = true, val retry: Boolean = false)
 data class ActivityConfig(val audioEnabled: Boolean)
 
 interface ActivityEvidenceApi {

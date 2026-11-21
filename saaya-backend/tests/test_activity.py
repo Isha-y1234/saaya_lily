@@ -110,8 +110,52 @@ def test_activity_vision_checkpoint_is_independent_of_incident_jobs(client, data
     run = {"assetIds": [asset], "consent": True}
     ready = client.post(parent + "/analysis", headers=owner, json=run).json()["analysis"]
     assert ready["state"] == "READY"
+    assert ready["stages"][0]["sourceTimestamp"] == "2026-11-22T12:00:00.123000+00:00"
     waiting = client.post(parent + "/analysis", headers=owner, json=run).json()["analysis"]
     assert waiting["state"] == "COMPLETE"
     assert len(calls) == 2 and calls[0]["model"] == analysis.VISION and calls[0]["versionId"] == "verified"
     assert calls[1]["model"] == analysis.TEXT
     assert not database["analysis_jobs"].documents and not database["analysis_assets"].documents
+
+
+def test_definite_failure_requires_explicit_retry(client, sign_in, monkeypatch):
+    _, owner, _ = sign_in("activity-retry")
+    item = client.post(BASE, headers=owner, json=capture()).json()["item"]
+    path = f"{BASE}/{item['id']}/analysis"
+    monkeypatch.setattr(analysis, "cloud_configuration", lambda: None)
+    calls = []
+
+    def invoke(payload):
+        calls.append(payload)
+        return {"status": "unavailable", "reason": "Fixture failure"}
+
+    monkeypatch.setattr(analysis, "invoke", invoke)
+    consent = {"consent": True}
+    assert client.post(path, headers=owner, json=consent).json()["analysis"]["state"] == "FAILED"
+    assert client.post(path, headers=owner, json=consent).json()["analysis"]["attempt"] == 0
+    assert len(calls) == 1
+    assert client.post(path, headers=owner, json={**consent, "retry": True}).json()["analysis"]["attempt"] == 1
+    assert len(calls) == 2
+
+
+def test_adaption_is_used_only_after_explicit_analysis_consent(client, sign_in, monkeypatch):
+    from app import activity_adaption
+
+    _, owner, _ = sign_in("activity-adaption")
+    calls = []
+
+    def interpret(context, identity):
+        calls.append(json.loads(context))
+        assert calls[-1]["evidenceId"] == identity
+        return {"observations": [], "interpretations": [], "uncertainties": ["Only a user statement was supplied"],
+                "evidenceReferences": [identity], "provider": "Adaption-trained SAAYA"}
+
+    monkeypatch.setattr(activity_adaption, "interpret", interpret)
+    item = client.post(BASE, headers=owner, json=capture()).json()["item"]
+    assert not calls
+    path = f"{BASE}/{item['id']}/analysis"
+    assert client.post(path, headers=owner, json={"consent": False}).status_code == 422
+    assert not calls
+    report = client.post(path, headers=owner, json={"consent": True}).json()["analysis"]
+    assert report["state"] == "COMPLETE" and report["report"]["provider"] == "Adaption-trained SAAYA"
+    assert len(calls) == 1

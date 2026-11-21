@@ -3,6 +3,7 @@ package com.project.saaya.data.repository
 import android.content.Context
 import androidx.core.util.AtomicFile
 import com.google.gson.Gson
+import com.google.gson.JsonParser
 import com.project.saaya.data.remote.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -26,19 +27,28 @@ internal class ActivityEvidenceRepository(context: Context, owner: String, val a
     fun media(id: String, kind: String) = File(local, "$id.${activityExtension(kind)}")
     private fun journal(id: String) = AtomicFile(File(local, "$id.json"))
     private fun attempt(id: String) = File(local, "$id.upload")
-    fun canEdit(id: String) = !attempt(id).exists()
+    data class Entry(val capture: ActivityCapture, val queued: Boolean)
 
-    suspend fun pending(): List<ActivityCapture> = withContext(Dispatchers.IO) {
-        local.listFiles().orEmpty().filter { it.extension == "json" }.mapNotNull { file ->
-            runCatching { gson.fromJson(journal(file.nameWithoutExtension).readFully().decodeToString(), ActivityCapture::class.java) }.getOrNull()
-        }.sortedByDescending { it.capturedAt }
+    private fun read(id: String): Entry? = try {
+        val data = JsonParser.parseString(journal(id).readFully().decodeToString()).asJsonObject
+        if (data.has("capture")) gson.fromJson(data, Entry::class.java)
+        else Entry(gson.fromJson(data, ActivityCapture::class.java), queued = true)
+    } catch (_: Exception) { null }
+
+    suspend fun pending(): List<Entry> = withContext(Dispatchers.IO) {
+        local.listFiles().orEmpty().filter { it.extension == "json" }.mapNotNull { read(it.nameWithoutExtension) }
+            .sortedByDescending { it.capture.capturedAt }
     }
 
-    suspend fun save(capture: ActivityCapture) = withContext(Dispatchers.IO) {
+    suspend fun queuedCapture(id: String): ActivityCapture? = withContext(Dispatchers.IO) {
+        read(id)?.takeIf { it.queued }?.capture
+    }
+
+    suspend fun save(capture: ActivityCapture, queued: Boolean = false) = withContext(Dispatchers.IO) {
         val target = journal(capture.requestId)
         val stream = target.startWrite()
         try {
-            stream.write(gson.toJson(capture).encodeToByteArray())
+            stream.write(gson.toJson(Entry(capture, queued)).encodeToByteArray())
             target.finishWrite(stream)
         } catch (error: Exception) {
             target.failWrite(stream)
@@ -52,33 +62,15 @@ internal class ActivityEvidenceRepository(context: Context, owner: String, val a
         if (capture.kind != "note") media(capture.requestId, capture.kind).delete()
     }
 
-    suspend fun upload(capture: ActivityCapture, progress: (Float) -> Unit): ActivityItem {
-        withContext(Dispatchers.IO) {
-            val marker = attempt(capture.requestId)
-            check(marker.exists() || marker.createNewFile())
-        }
-        val grant = api.reserve(capture)
-        val saved = if (grant.complete) grant.item else {
-            val existing = try {
-                api.complete(grant.evidenceId)
-            } catch (error: HttpException) {
-                if (error.code() != 409) throw error
-                null
+    suspend fun upload(capture: ActivityCapture, progress: (Float) -> Unit) {
+        synchronizeActivityCapture(capture, api, put = { grant ->
+            val file = media(capture.requestId, capture.kind)
+            val mime = requireNotNull(grant.item.mediaType)
+            withContext(Dispatchers.IO) {
+                check(file.length() == capture.fileSize)
+                transfer.put(requireNotNull(grant.uploadUrl), requireNotNull(grant.headers), file, mime, progress)
             }
-            existing ?: run {
-                val file = media(capture.requestId, capture.kind)
-                val mime = requireNotNull(grant.item.mediaType)
-                withContext(Dispatchers.IO) {
-                    check(file.length() == capture.fileSize)
-                    transfer.put(requireNotNull(grant.uploadUrl), requireNotNull(grant.headers), file, mime, progress)
-                }
-                api.complete(grant.evidenceId)
-            }
-        }
-        check(saved.id == grant.evidenceId && saved.requestId == capture.requestId &&
-            saved.kind == capture.kind && saved.fileSize == capture.fileSize)
-        discard(capture)
-        return saved
+        }, confirmed = { discard(capture) })
     }
 
     suspend fun preview(item: ActivityItem): File = withContext(Dispatchers.IO) {
@@ -126,4 +118,30 @@ internal class ActivityEvidenceRepository(context: Context, owner: String, val a
             withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) { directory.deleteRecursively() }
         }
     }
+}
+
+internal suspend fun synchronizeActivityCapture(
+    capture: ActivityCapture,
+    api: ActivityEvidenceApi,
+    put: suspend (ActivityGrant) -> Unit,
+    confirmed: suspend () -> Unit
+) {
+    val grant = api.reserve(capture)
+    val saved = if (grant.complete) grant.item else {
+        check(capture.kind != "note")
+        val existing = try {
+            api.complete(grant.evidenceId)
+        } catch (error: HttpException) {
+            if (error.code() != 409) throw error
+            null
+        }
+        existing ?: run {
+            put(grant)
+            api.complete(grant.evidenceId)
+        }
+    }
+    check(saved.id == grant.evidenceId && saved.requestId == capture.requestId &&
+        saved.kind == capture.kind && saved.fileSize == capture.fileSize && saved.state == "COMPLETE" &&
+        (capture.kind == "note" || !saved.uploadedAt.isNullOrBlank()))
+    confirmed()
 }
