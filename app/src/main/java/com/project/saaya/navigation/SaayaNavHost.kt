@@ -316,15 +316,20 @@ fun SaayaNavHost(
             }
 
             composable(Routes.Activity) {
-                ActivityScreen(
+                val activityApi = remember(authViewModel.retrofit) {
+                    authViewModel.retrofit.create(com.project.saaya.data.remote.ActivityEvidenceApi::class.java)
+                }
+                key(user.id) { ActivityScreen(
                     userProfile = currentProfile,
+                    userId = user.id,
+                    api = activityApi,
                     onHomeClick = { navController.navigate(Routes.Home) { launchSingleTop = true } },
                     onJourneyClick = { navController.navigate(Routes.Journey) { launchSingleTop = true } },
                     onNetworkClick = { navController.navigate(Routes.Network) { launchSingleTop = true } },
                     onProfileClick = { navController.navigate(Routes.Profile) { launchSingleTop = true } },
                     onTrustedCircleClick = { navController.navigate(Routes.TrustedCircle) },
                     onChatClick = { navController.navigate(Routes.Chat) }
-                )
+                ) }
             }
 
             composable(Routes.Profile) {

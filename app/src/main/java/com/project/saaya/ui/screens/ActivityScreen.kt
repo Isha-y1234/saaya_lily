@@ -1,83 +1,90 @@
 package com.project.saaya.ui.screens
 
 import android.Manifest
-import android.annotation.SuppressLint
 import android.app.Activity
-import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
+import android.media.MediaPlayer
 import android.location.Location
-import android.media.MediaRecorder
-import android.os.Build
-import android.os.SystemClock
 import android.provider.MediaStore
+import android.widget.MediaController
+import android.widget.VideoView
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import com.project.saaya.ui.theme.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AccessTime
-import androidx.compose.material.icons.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.CameraAlt
-import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.GraphicEq
-import androidx.compose.material.icons.outlined.Mic
-import androidx.compose.material.icons.outlined.Place
-import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.google.android.gms.location.LocationServices
 import com.project.saaya.data.model.UserProfile
+import com.project.saaya.data.remote.*
+import com.project.saaya.data.repository.ActivityEvidenceRepository
+import com.project.saaya.data.repository.NativeWavRecorder
+import com.project.saaya.data.repository.activityExtension
 import com.project.saaya.ui.components.HomeTab
 import com.project.saaya.ui.components.SaayaBottomNavigationBar
 import com.project.saaya.ui.components.SaayaTopBar
 import com.project.saaya.ui.components.SmallSosButton
 import com.project.saaya.ui.sos.rememberSosCallAction
-import com.project.saaya.ui.theme.*
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.*
+import retrofit2.HttpException
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 
-private data class ActivityRecord(
-    val date: String,
-    val time: String,
-    val title: String,
-    val description: String,
-    val location: String,
-    val evidence: String,
-    val type: String
-)
+private fun captureTime(): String =
+    SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
+        timeZone = TimeZone.getTimeZone("UTC")
+    }.format(Date())
+
+private fun displayTime(value: String): String {
+    val input = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
+    val date = runCatching { input.parse(value.take(19)) }.getOrNull() ?: return value
+    return java.text.DateFormat.getDateTimeInstance().format(date)
+}
+
+private fun mediaMaximum(kind: String): Long = when (kind) {
+    "photo" -> 10L * 1024 * 1024
+    "video" -> 50L * 1024 * 1024
+    else -> 960044
+}
 
 @Composable
 fun ActivityScreen(
     userProfile: UserProfile,
+    userId: String,
+    api: ActivityEvidenceApi,
     onHomeClick: () -> Unit,
     onJourneyClick: () -> Unit,
     onNetworkClick: () -> Unit,
@@ -85,133 +92,210 @@ fun ActivityScreen(
     onTrustedCircleClick: () -> Unit,
     onChatClick: () -> Unit
 ) {
-
     val context = LocalContext.current
+    val repository = remember(context, userId, api) { ActivityEvidenceRepository(context, userId, api) }
+    val scope = rememberCoroutineScope()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val audioStop = remember(userId) { AtomicBoolean(false) }
+    var saving by remember { mutableStateOf(false) }
+    var recording by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf<String?>(null) }
+    var pending by remember { mutableStateOf(emptyList<ActivityCapture>()) }
+    var saved by remember { mutableStateOf(emptyList<ActivityItem>()) }
+    var cursor by remember { mutableStateOf<String?>(null) }
+    var selectedId by rememberSaveable(userId) { mutableStateOf<String?>(null) }
+    var consent by rememberSaveable(userId, selectedId) { mutableStateOf(false) }
+    var preview by remember(userId, selectedId) { mutableStateOf<File?>(null) }
+    var archiveTarget by remember { mutableStateOf<ActivityItem?>(null) }
+    var selectedLocal by remember(userId) { mutableStateOf<ActivityCapture?>(null) }
+    var localPreview by remember(userId) { mutableStateOf<ActivityCapture?>(null) }
+    var discardTarget by remember(userId) { mutableStateOf<ActivityCapture?>(null) }
+    var draftId by rememberSaveable(userId) { mutableStateOf<String?>(null) }
+    var draftKind by rememberSaveable(userId) { mutableStateOf("note") }
+    var draftTime by rememberSaveable(userId) { mutableStateOf("") }
+    var draftOpen by rememberSaveable(userId) { mutableStateOf(false) }
+    var details by rememberSaveable(userId) { mutableStateOf("") }
+    var latitude by rememberSaveable(userId) { mutableStateOf<Double?>(null) }
+    var longitude by rememberSaveable(userId) { mutableStateOf<Double?>(null) }
+    var progress by remember { mutableStateOf<Int?>(null) }
 
-    var selectedEvidence by rememberSaveable {
-        mutableStateOf("")
+    val callSosContact = rememberSosCallAction(phoneNumber = userProfile.sosContactNumber, onError = { status = it })
+
+    suspend fun refresh(before: String? = null) {
+        pending = repository.pending()
+        val page = api.list(before)
+        saved = ((if (before == null) emptyList() else saved) + page.items).distinctBy { it.id }
+        cursor = page.nextBefore
     }
 
-    var showDetails by rememberSaveable {
-        mutableStateOf(false)
-    }
-
-    var showNoteDialog by rememberSaveable {
-        mutableStateOf(false)
-    }
-
-    var showAudioRecorder by rememberSaveable {
-        mutableStateOf(false)
-    }
-
-    var selectedRecord by remember {
-        mutableStateOf<ActivityRecord?>(null)
-    }
-
-    var noteText by rememberSaveable {
-        mutableStateOf("")
-    }
-
-    var detailsText by rememberSaveable {
-        mutableStateOf("")
-    }
-
-    var currentLocation by remember {
-        mutableStateOf<Location?>(null)
-    }
-
-    var sosError by rememberSaveable {
-        mutableStateOf<String?>(null)
-    }
-
-    val callSosContact = rememberSosCallAction(
-        phoneNumber = userProfile.sosContactNumber,
-        onError = {
-            sosError = it
+    fun perform(message: String, action: suspend () -> Unit) {
+        if (saving) return
+        saving = true
+        status = null
+        scope.launch {
+            try { action() }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (error: HttpException) {
+                status = when (error.code()) {
+                    401, 403 -> "Sign in again to access your Activity."
+                    404 -> "Cloud sync is unavailable on this server. Captures are saved on this phone."
+                    413 -> "This capture exceeds the server size limit."
+                    410 -> "This upload has expired. The local capture is still on this phone."
+                    429 -> "Activity analysis is busy. Try again later."
+                    else -> message
+                }
+            }
+            catch (_: OutOfMemoryError) { status = "This device could not process the media. The capture is preserved." }
+            catch (_: Exception) { status = message }
+            finally { progress = null; saving = false }
         }
-    )
+    }
 
-    LaunchedEffect(Unit) {
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
-            getCurrentLocation(context) {
-                currentLocation = it
+    fun newDraft(kind: String): String {
+        val id = UUID.randomUUID().toString()
+        draftId = id
+        draftKind = kind
+        draftTime = captureTime()
+        details = ""
+        latitude = null
+        longitude = null
+        return id
+    }
+
+    fun captureTemp(id: String, kind: String) = File(context.cacheDir,
+        "activity-capture/$userId/$id.${activityExtension(kind)}")
+
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val id = draftId
+        val kind = draftKind
+        if (id != null && (kind == "photo" || kind == "video")) {
+            val temp = captureTemp(id, kind)
+            if (result.resultCode != Activity.RESULT_OK) {
+                temp.delete()
+                draftId = null
+            } else perform("Could not save camera output. Try capturing again.") {
+                val destination = repository.media(id, kind)
+                try {
+                    withContext(Dispatchers.IO) {
+                        val input = if (temp.length() > 0) temp.inputStream()
+                        else result.data?.data?.let(context.contentResolver::openInputStream)
+                        requireNotNull(input).use { source ->
+                            destination.outputStream().use { output ->
+                                val buffer = ByteArray(65536)
+                                var size = 0L
+                                while (true) {
+                                    val count = source.read(buffer)
+                                    if (count < 0) break
+                                    size += count
+                                    check(size <= mediaMaximum(kind))
+                                    output.write(buffer, 0, count)
+                                }
+                                check(size > 0)
+                            }
+                        }
+                    }
+                    repository.save(ActivityCapture(id, kind, draftTime, fileSize = destination.length()))
+                    pending = repository.pending()
+                    draftOpen = true
+                } catch (error: Exception) {
+                    destination.delete()
+                    throw error
+                } finally {
+                    temp.delete()
+                }
             }
         }
     }
 
-    val cameraLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            selectedEvidence = "Photo"
-            showDetails = true
+    fun launchCamera(kind: String) {
+        val id = newDraft(kind)
+        val temp = captureTemp(id, kind)
+        try {
+            temp.parentFile?.mkdirs()
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.evidence", temp)
+            val intent = Intent(if (kind == "photo") MediaStore.ACTION_IMAGE_CAPTURE else MediaStore.ACTION_VIDEO_CAPTURE)
+                .putExtra(MediaStore.EXTRA_OUTPUT, uri)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            intent.clipData = android.content.ClipData.newRawUri("Activity capture", uri)
+            if (kind == "video") {
+                intent.putExtra(MediaStore.EXTRA_DURATION_LIMIT, 30)
+                intent.putExtra(MediaStore.EXTRA_SIZE_LIMIT, mediaMaximum(kind))
+            }
+            camera.launch(intent)
+        } catch (_: Exception) {
+            temp.delete()
+            draftId = null
+            status = "Camera unavailable on this device."
         }
     }
 
-    val videoLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            selectedEvidence = "Video"
-            showDetails = true
+    var requestedCamera by rememberSaveable { mutableStateOf("photo") }
+    val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        if (it) launchCamera(requestedCamera) else status = "Camera permission is required to capture media."
+    }
+
+    fun openCamera(kind: String) {
+        if (saving || recording) return
+        requestedCamera = kind
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) launchCamera(kind)
+        else cameraPermission.launch(Manifest.permission.CAMERA)
+    }
+
+    fun recordAudio() {
+        val id = newDraft("audio")
+        val capturedAt = draftTime
+        val file = repository.media(id, "audio")
+        audioStop.set(false)
+        recording = true
+        scope.launch {
+            try {
+                NativeWavRecorder().record(file, audioStop)
+                check(file.length() > 44)
+                repository.save(ActivityCapture(id, "audio", capturedAt, fileSize = file.length()))
+                pending = repository.pending()
+                if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) draftOpen = true
+            } catch (cancelled: CancellationException) {
+                file.delete()
+                throw cancelled
+            } catch (_: Exception) {
+                file.delete()
+                draftId = null
+                status = "Could not record audio. Check microphone access and try again."
+            } finally { recording = false }
         }
     }
 
-    val cameraPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) {
-            cameraLauncher.launch(Intent(MediaStore.ACTION_IMAGE_CAPTURE))
-        }
+    val mic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        if (it) recordAudio() else status = "Microphone permission is required to record audio."
     }
 
-    val videoPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) {
-            videoLauncher.launch(Intent(MediaStore.ACTION_VIDEO_CAPTURE))
-        }
+    fun requestLocation() {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) return
+        val id = draftId
+        val client = LocationServices.getFusedLocationProviderClient(context)
+        runCatching {
+            client.getCurrentLocation(com.google.android.gms.location.Priority.PRIORITY_BALANCED_POWER_ACCURACY, null)
+                .addOnSuccessListener { location: Location? ->
+                    if (draftId == id && draftOpen) {
+                        latitude = location?.latitude
+                        longitude = location?.longitude
+                        if (location == null) status = "Location unavailable. You can save without it."
+                    }
+                }.addOnFailureListener { status = "Location unavailable. You can save without it." }
+        }.onFailure { status = "Location unavailable. You can save without it." }
+    }
+    val locationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        if (it) requestLocation() else status = "Location permission was declined."
     }
 
-    val audioPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) {
-            showAudioRecorder = true
+    DisposableEffect(lifecycle, audioStop) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) audioStop.set(true)
         }
+        lifecycle.addObserver(observer)
+        onDispose { audioStop.set(true); lifecycle.removeObserver(observer) }
     }
-
-    val records = remember {
-        listOf(
-            ActivityRecord(
-                date = "01 SEP 2026",
-                time = "4:32 PM",
-                title = "Suspicious vehicle noticed",
-                description = "A dark vehicle remained near the campus entrance for several minutes and appeared to pass through the same area more than once.",
-                location = "Faculty of Technology, DU",
-                evidence = "2 photos • 1 note",
-                type = "Photo"
-            ),
-            ActivityRecord(
-                date = "31 AUG 2026",
-                time = "7:18 PM",
-                title = "Unusual activity",
-                description = "Movement was noticed near the quieter campus road after regular activity had reduced.",
-                location = "Campus road",
-                evidence = "1 audio recording",
-                type = "Audio"
-            ),
-            ActivityRecord(
-                date = "28 AUG 2026",
-                time = "9:06 PM",
-                title = "Unknown vehicle",
-                description = "The same vehicle appeared to pass the area repeatedly within a short period.",
-                location = "North campus entrance",
-                evidence = "1 video",
-                type = "Video"
-            )
-        )
-    }
+    LaunchedEffect(repository) { perform("Could not load Activity. Local captures are still available.") { refresh() } }
 
     Scaffold(
         containerColor = SaayaWhite,
@@ -294,11 +378,7 @@ fun ActivityScreen(
                             iconColor = Color(0xFF4F7197),
                             iconBackground = Color(0xFFEAF0F6),
                             onClick = {
-                                if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-                                    cameraLauncher.launch(Intent(MediaStore.ACTION_IMAGE_CAPTURE))
-                                } else {
-                                    cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-                                }
+                                openCamera("photo")
                             }
                         )
                         EvidenceCard(
@@ -309,11 +389,7 @@ fun ActivityScreen(
                             iconColor = Color(0xFF77628E),
                             iconBackground = Color(0xFFF0ECF5),
                             onClick = {
-                                if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-                                    videoLauncher.launch(Intent(MediaStore.ACTION_VIDEO_CAPTURE))
-                                } else {
-                                    videoPermissionLauncher.launch(Manifest.permission.CAMERA)
-                                }
+                                openCamera("video")
                             }
                         )
                     }
@@ -328,15 +404,14 @@ fun ActivityScreen(
                             modifier = Modifier.weight(1f),
                             icon = Icons.Outlined.Mic,
                             title = "Audio",
-                            description = "Record sound",
+                            description = if (recording) "Tap to stop recording" else "Record sound",
                             iconColor = Color(0xFF9A7447),
                             iconBackground = Color(0xFFF6F0E7),
                             onClick = {
-                                if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                                    showAudioRecorder = true
-                                } else {
-                                    audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                                }
+                                if (saving) return@EvidenceCard
+                                if (recording) audioStop.set(true)
+                                else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) recordAudio()
+                                else mic.launch(Manifest.permission.RECORD_AUDIO)
                             }
                         )
                         EvidenceCard(
@@ -347,7 +422,10 @@ fun ActivityScreen(
                             iconColor = Color(0xFF4F8078),
                             iconBackground = Color(0xFFEAF2F0),
                             onClick = {
-                                showNoteDialog = true
+                                if (!saving && !recording) {
+                                    newDraft("note")
+                                    draftOpen = true
+                                }
                             }
                         )
                     }
@@ -380,7 +458,7 @@ fun ActivityScreen(
                                 )
                                 Spacer(Modifier.height(2.dp))
                                 Text(
-                                    text = "Time and location can be attached automatically.",
+                                    text = "Capture time is saved. Location is optional.",
                                     fontSize = 9.sp,
                                     color = SaayaTextSecondary
                                 )
@@ -398,11 +476,29 @@ fun ActivityScreen(
                     )
                 }
 
-                items(records) { record ->
+                item {
+                    if (saving) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    progress?.let { Text("Uploading $it%", fontSize = 10.sp) }
+                    status?.let { Text(it, fontSize = 10.sp) }
+                    if (!saving && pending.isEmpty() && saved.isEmpty()) {
+                        Text("Saved captures will appear here.", fontSize = 10.sp, color = SaayaTextSecondary)
+                    }
+                    TextButton(enabled = !saving, onClick = { perform("Could not refresh Activity.") { refresh() } }) { Text("Refresh", fontSize = 10.sp) }
+                }
+                items(pending.filter { local -> saved.none { it.requestId == local.requestId } }, key = { it.requestId }) { capture ->
                     ActivityRecordCard(
-                        record = record,
-                        onClick = { selectedRecord = record }
+                        record = activityRecord(capture.kind, capture.details, capture.capturedAt, capture.latitude, "Saved on phone"),
+                        onClick = { selectedLocal = capture }
                     )
+                }
+                items(saved, key = { it.id }) { item ->
+                    ActivityRecordCard(
+                        record = activityRecord(item.kind, item.details, item.capturedAt, item.latitude, analysisStatus(item.analysis?.state)),
+                        onClick = { selectedId = item.id }
+                    )
+                }
+                cursor?.let { next ->
+                    item { TextButton(enabled = !saving, onClick = { perform("Could not load more captures.") { refresh(next) } }) { Text("Load more") } }
                 }
 
                 item {
@@ -430,13 +526,13 @@ fun ActivityScreen(
                             }
                             Spacer(Modifier.height(7.dp))
                             Text(
-                                text = "Saaya can identify recurring patterns across your activity history.",
+                                text = "Review AI observations on individual saved captures.",
                                 fontSize = 10.sp,
                                 color = SaayaBlack
                             )
                             Spacer(Modifier.height(3.dp))
                             Text(
-                                text = "Potentially concerning patterns will be surfaced for you to review.",
+                                text = "AI observations are unverified.",
                                 fontSize = 9.sp,
                                 color = SaayaTextSecondary
                             )
@@ -449,117 +545,178 @@ fun ActivityScreen(
                 }
             }
         }
-
-        if (showNoteDialog) {
-            AlertDialog(
-                onDismissRequest = { showNoteDialog = false },
-                title = { Text("Write a note") },
-                text = {
-                    OutlinedTextField(
-                        value = noteText,
-                        onValueChange = { noteText = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        placeholder = { Text("Describe what you noticed...") },
-                        minLines = 5,
-                        maxLines = 8,
-                        shape = RoundedCornerShape(12.dp)
-                    )
-                },
-                confirmButton = {
-                    TextButton(
-                        onClick = {
-                            selectedEvidence = "Note"
-                            showNoteDialog = false
-                            showDetails = true
-                        }
-                    ) {
-                        Text(text = "CONTINUE", color = SaayaBlack, fontWeight = FontWeight.Bold)
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showNoteDialog = false }) { Text("CANCEL") }
-                }
-            )
-        }
-
-        if (showDetails) {
-            AlertDialog(
-                onDismissRequest = { showDetails = false },
-                title = { Text(text = "Add details") },
-                text = {
-                    Column {
-                        Text(
-                            text = "$selectedEvidence • ${if (currentLocation != null) "Current Location" else "Faculty of Technology"}",
-                            fontSize = 10.sp,
-                            color = SaayaTextSecondary
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        DetailRow(
-                            icon = Icons.Outlined.AccessTime,
-                            title = "Time",
-                            value = "01 September 2026 • 4:32 PM"
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        DetailRow(
-                            icon = Icons.Outlined.Place,
-                            title = "Location",
-                            value = "Faculty of Technology, DU"
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        OutlinedTextField(
-                            value = detailsText.ifBlank { noteText },
-                            onValueChange = { detailsText = it },
-                            modifier = Modifier.fillMaxWidth(),
-                            placeholder = { Text("Add anything else you remember...") },
-                            minLines = 4,
-                            maxLines = 6,
-                            shape = RoundedCornerShape(12.dp)
-                        )
-                    }
-                },
-                confirmButton = {
-                    Button(
-                        onClick = {
-                            showDetails = false
-                            detailsText = ""
-                            noteText = ""
-                        }
-                    ) {
-                        Text(text = "SAVE RECORD")
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showDetails = false }) { Text("CANCEL") }
-                }
-            )
-        }
-
-        if (showAudioRecorder) {
-            AudioRecorderDialog(
-                onFinished = {
-                    selectedEvidence = "Audio"
-                    showAudioRecorder = false
-                    showDetails = true
-                },
-                onCancel = { showAudioRecorder = false }
-            )
-        }
-
-        selectedRecord?.let { record ->
-            IncidentDetailDialog(record = record, onDismiss = { selectedRecord = null })
-        }
-
-        sosError?.let { error ->
-            AlertDialog(
-                onDismissRequest = { sosError = null },
-                title = { Text("SOS Error") },
-                text = { Text(error) },
-                confirmButton = {
-                    TextButton(onClick = { sosError = null }) { Text("OK") }
-                }
-            )
-        }
     }
+
+    if (draftOpen) AlertDialog(
+        onDismissRequest = { draftOpen = false },
+        title = { Text(if (draftKind == "note") "Note" else "Capture details") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(displayTime(draftTime))
+                OutlinedTextField(value = details, onValueChange = { details = it.take(2000) }, label = { Text("Details") })
+                if (latitude != null) Text("Location attached")
+                status?.let { Text(it) }
+                TextButton(onClick = {
+                    if (latitude != null) { latitude = null; longitude = null }
+                    else if (ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED)
+                        requestLocation()
+                    else locationPermission.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+                }) { Text(if (latitude == null) "Attach current location" else "Remove location") }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !saving && (draftKind != "note" || details.isNotBlank()), onClick = {
+                val id = requireNotNull(draftId)
+                val size = if (draftKind == "note") 0 else repository.media(id, draftKind).length()
+                val capture = ActivityCapture(id, draftKind, draftTime, details, latitude, longitude, size)
+                perform("Could not save capture details.") {
+                    repository.save(capture)
+                    draftOpen = false
+                    pending = repository.pending()
+                }
+            }) { Text("Save on phone") }
+        },
+        dismissButton = { TextButton(onClick = { draftOpen = false }) { Text("Close") } }
+    )
+
+    saved.firstOrNull { it.id == selectedId }?.let { item ->
+        val job = item.analysis
+        AlertDialog(
+            onDismissRequest = { if (!saving) selectedId = null },
+            title = { Text(item.kind.replaceFirstChar { it.titlecase() }) },
+            text = {
+                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(displayTime(item.capturedAt))
+                    if (item.details.isNotBlank()) SelectionContainer { Text(item.details) }
+                    if (item.latitude != null) Text(String.format(Locale.US, "%.5f, %.5f", item.latitude, item.longitude))
+                    if (item.mediaType != null) {
+                        TextButton(enabled = !saving, onClick = { perform("Could not open this private capture.") { preview = repository.preview(item) } }) {
+                            Text("Load preview")
+                        }
+                        preview?.let { ActivityPreview(it, item.kind) }
+                    }
+                    Text(analysisStatus(job?.state), style = MaterialTheme.typography.titleMedium)
+                    job?.reason?.let { Text(it) }
+                    job?.stages?.filter { it.status != "ok" }?.forEach { it.reason?.let { reason -> Text(reason) } }
+                    job?.report?.let { report ->
+                        Text("AI-generated · unverified")
+                        listOf("Observations" to report.observations, "Interpretations" to report.interpretations,
+                            "Uncertainties" to report.uncertainties).forEach { (label, lines) ->
+                            if (lines.isNotEmpty()) { Text(label); lines.forEach { Text(it) } }
+                        }
+                    }
+                    if (job?.state !in setOf("COMPLETE", "PARTIAL", "UNCERTAIN")) {
+                        Row {
+                            Checkbox(checked = consent, onCheckedChange = { consent = it }, enabled = !saving)
+                            Text("Allow selected media, derived observations and notes to be processed by cloud AI.")
+                        }
+                        TextButton(enabled = consent && !saving, onClick = {
+                            perform(if (item.kind == "audio") "Audio analysis could not start. Verify Cloudflare WAV support and retry."
+                                else "Could not advance analysis. Refresh and retry.") {
+                                val assets = job?.assetIds ?: repository.prepare(item)
+                                val updated = api.analyze(item.id, ActivityRun(assets))
+                                saved = saved.map { if (it.id == updated.id) updated else it }
+                            }
+                        }) { Text(if (job == null) "Start analysis" else "Continue analysis") }
+                    }
+                    if (saving) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    status?.let { Text(it) }
+                }
+            },
+            confirmButton = { TextButton(enabled = !saving, onClick = { selectedId = null }) { Text("Close") } },
+            dismissButton = { TextButton(enabled = !saving, onClick = { archiveTarget = item }) { Text("Archive") } }
+        )
+    }
+    archiveTarget?.let { item ->
+        AlertDialog(onDismissRequest = { archiveTarget = null }, title = { Text("Archive capture?") },
+            text = { Text("This removes it from Activity. The private storage copy is retained.") },
+            confirmButton = { TextButton(onClick = {
+                archiveTarget = null
+                perform("Could not archive this capture.") {
+                    api.archive(item.id)
+                    repository.clearPreview(item)
+                    selectedId = null
+                    saved = saved.filterNot { it.id == item.id }
+                }
+            }) { Text("Archive") } },
+            dismissButton = { TextButton(onClick = { archiveTarget = null }) { Text("Cancel") } })
+    }
+    selectedLocal?.let { capture ->
+        AlertDialog(
+            onDismissRequest = { if (!saving) selectedLocal = null },
+            title = { Text(capture.kind.replaceFirstChar { it.titlecase() }) },
+            text = {
+                Column {
+                    Text(displayTime(capture.capturedAt))
+                    if (capture.details.isNotBlank()) Text(capture.details)
+                    Text("Saved on this phone")
+                    if (capture.kind != "note") TextButton(enabled = !saving, onClick = {
+                        selectedLocal = null
+                        localPreview = capture
+                    }) { Text("Preview") }
+                    if (repository.canEdit(capture.requestId)) {
+                        TextButton(enabled = !saving, onClick = {
+                            selectedLocal = null
+                            draftId = capture.requestId
+                            draftKind = capture.kind
+                            draftTime = capture.capturedAt
+                            details = capture.details
+                            latitude = capture.latitude
+                            longitude = capture.longitude
+                            draftOpen = true
+                        }) { Text("Details") }
+                        TextButton(enabled = !saving, onClick = {
+                            selectedLocal = null
+                            discardTarget = capture
+                        }) { Text("Discard") }
+                    }
+                    status?.let { Text(it) }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !saving && !recording, onClick = {
+                    perform("Upload could not be confirmed. Your local capture is preserved.") {
+                        val item = repository.upload(capture) { value -> scope.launch { progress = (value * 100).toInt() } }
+                        saved = listOf(item) + saved.filterNot { it.id == item.id }
+                        pending = repository.pending()
+                        selectedLocal = null
+                    }
+                }) { Text("Upload / retry") }
+            },
+            dismissButton = { TextButton(enabled = !saving, onClick = { selectedLocal = null }) { Text("Close") } }
+        )
+    }
+    localPreview?.let { capture ->
+        AlertDialog(onDismissRequest = { localPreview = null }, title = { Text("Local capture") },
+            text = { ActivityPreview(repository.media(capture.requestId, capture.kind), capture.kind) },
+            confirmButton = { TextButton(onClick = { localPreview = null }) { Text("Close") } })
+    }
+    discardTarget?.let { capture ->
+        AlertDialog(onDismissRequest = { discardTarget = null }, title = { Text("Discard local capture?") },
+            text = { Text("This permanently removes the unsynced copy from this phone.") },
+            confirmButton = { TextButton(onClick = {
+                discardTarget = null
+                perform("Could not discard the local capture.") {
+                    repository.discard(capture)
+                    pending = repository.pending()
+                }
+            }) { Text("Discard") } },
+            dismissButton = { TextButton(onClick = { discardTarget = null }) { Text("Cancel") } })
+    }
+}
+
+private data class ActivityRecord(
+    val date: String,
+    val title: String,
+    val description: String,
+    val location: String,
+    val evidence: String,
+    val type: String
+)
+
+private fun activityRecord(kind: String, details: String, capturedAt: String, latitude: Double?, status: String): ActivityRecord {
+    val type = kind.replaceFirstChar { it.titlecase() }
+    return ActivityRecord(displayTime(capturedAt), type, details, if (latitude == null) "No location" else "Location attached", status, type)
 }
 
 @Composable
@@ -640,6 +797,7 @@ private fun ActivityRecordCard(
                         imageVector = when (record.type) {
                             "Video" -> Icons.Outlined.Videocam
                             "Audio" -> Icons.Outlined.Mic
+                            "Note" -> Icons.Outlined.Description
                             else -> Icons.Outlined.CameraAlt
                         },
                         contentDescription = null,
@@ -650,6 +808,7 @@ private fun ActivityRecordCard(
                         text = when (record.type) {
                             "Video" -> "VIDEO EVIDENCE"
                             "Audio" -> "AUDIO RECORDING"
+                            "Note" -> "NOTE"
                             else -> "PHOTO EVIDENCE"
                         },
                         fontSize = 8.sp,
@@ -675,259 +834,80 @@ private fun ActivityRecordCard(
                 Text(text = record.evidence, fontSize = 8.sp, color = SaayaTextSecondary)
             }
             Spacer(Modifier.height(6.dp))
-            Text(text = "${record.date}  •  ${record.time}", fontSize = 8.sp, fontWeight = FontWeight.SemiBold, color = SaayaBlack)
+            Text(text = record.date, fontSize = 8.sp, fontWeight = FontWeight.SemiBold, color = SaayaBlack)
         }
     }
+}
+
+
+private fun analysisStatus(state: String?): String = when (state) {
+    null -> "Analysis not started"
+    "COMPLETE" -> "Analysis ready"
+    "PARTIAL" -> "Partial analysis"
+    "UNCERTAIN" -> "Analysis outcome unverified"
+    "RUNNING" -> "Analysis running"
+    "PAUSED" -> "Analysis paused"
+    else -> "More analysis steps available"
 }
 
 @Composable
-private fun IncidentDetailDialog(
-    record: ActivityRecord,
-    onDismiss: () -> Unit
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(text = "INCIDENT", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-        },
-        text = {
-            LazyColumn {
-                item {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth().height(155.dp),
-                        shape = RoundedCornerShape(15.dp),
-                        color = Color(0xFFF0F0F0)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = when (record.type) {
-                                    "Video" -> Icons.Outlined.Videocam
-                                    "Audio" -> Icons.Outlined.Mic
-                                    else -> Icons.Outlined.CameraAlt
-                                },
-                                contentDescription = null,
-                                tint = Color(0xFF777777),
-                                modifier = Modifier.size(42.dp)
-                            )
+private fun ActivityPreview(file: File, kind: String) {
+    when (kind) {
+        "photo" -> {
+            val image by produceState<android.graphics.Bitmap?>(null, file) {
+                value = withContext(Dispatchers.IO) {
+                    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeFile(file.path, options)
+                    options.inSampleSize = 1
+                    while (maxOf(options.outWidth, options.outHeight) / options.inSampleSize > 1600) options.inSampleSize *= 2
+                    options.inJustDecodeBounds = false
+                    BitmapFactory.decodeFile(file.path, options)
+                }
+            }
+            image?.let { Image(it.asImageBitmap(), "Saved photo", Modifier.fillMaxWidth().heightIn(max = 260.dp)) }
+        }
+        "video" -> {
+            var view by remember(file) { mutableStateOf<VideoView?>(null) }
+            AndroidView(factory = { context ->
+                VideoView(context).apply {
+                    setMediaController(MediaController(context).also { it.setAnchorView(this) })
+                    setVideoPath(file.path)
+                    view = this
+                }
+            }, modifier = Modifier.fillMaxWidth().height(200.dp))
+            TextButton(onClick = { view?.start() }) { Text("Play video") }
+            DisposableEffect(file) { onDispose { view?.stopPlayback() } }
+        }
+        "audio" -> {
+            var player by remember(file) { mutableStateOf<MediaPlayer?>(null) }
+            var playbackError by remember(file) { mutableStateOf(false) }
+            TextButton(onClick = {
+                if (player == null) {
+                    val media = MediaPlayer()
+                    try {
+                        media.setDataSource(file.path)
+                        media.setOnPreparedListener { it.start() }
+                        media.setOnCompletionListener { it.release(); player = null }
+                        media.setOnErrorListener { failed, _, _ ->
+                            failed.release()
+                            player = null
+                            playbackError = true
+                            true
                         }
+                        player = media
+                        media.prepareAsync()
+                    } catch (_: Exception) {
+                        media.release()
+                        player = null
+                        playbackError = true
                     }
-                    Spacer(Modifier.height(14.dp))
-                    Text(text = record.title, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = SaayaBlack)
-                    Spacer(Modifier.height(10.dp))
+                } else {
+                    player?.release()
+                    player = null
                 }
-                item {
-                    DetailRow(Icons.Outlined.AccessTime, "DATE & TIME", "${record.date} • ${record.time}")
-                    Spacer(Modifier.height(10.dp))
-                    DetailRow(Icons.Outlined.Place, "LOCATION", record.location)
-                    Spacer(Modifier.height(14.dp))
-                }
-                item {
-                    Text(text = "WHAT WAS OBSERVED", fontSize = 8.sp, fontWeight = FontWeight.Bold, color = SaayaTextSecondary)
-                    Spacer(Modifier.height(5.dp))
-                    Text(text = record.description, fontSize = 10.sp, color = SaayaBlack, lineHeight = 15.sp)
-                    Spacer(Modifier.height(14.dp))
-                }
-                item {
-                    Text(text = "EVIDENCE", fontSize = 8.sp, fontWeight = FontWeight.Bold, color = SaayaTextSecondary)
-                    Spacer(Modifier.height(8.dp))
-                    EvidenceDetailRow(
-                        icon = when (record.type) {
-                            "Video" -> Icons.Outlined.Videocam
-                            "Audio" -> Icons.Outlined.Mic
-                            else -> Icons.Outlined.CameraAlt
-                        },
-                        text = record.evidence
-                    )
-                    Spacer(Modifier.height(14.dp))
-                }
-                item {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        color = Color(0xFFF8F8F8)
-                    ) {
-                        Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Outlined.GraphicEq, null, tint = SaayaTextSecondary, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Column {
-                                Text(text = "PATTERN ANALYSIS", fontSize = 8.sp, fontWeight = FontWeight.Bold, color = SaayaTextSecondary)
-                                Spacer(Modifier.height(3.dp))
-                                Text(text = "Available for future analysis", fontSize = 9.sp, color = SaayaBlack)
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("CLOSE") }
-        }
-    )
-}
-
-@Composable
-private fun AudioRecorderDialog(
-    onFinished: () -> Unit,
-    onCancel: () -> Unit
-) {
-    val context = LocalContext.current
-    var isRecording by remember { mutableStateOf(false) }
-    var elapsedTime by remember { mutableLongStateOf(0L) }
-    var recorder by remember { mutableStateOf<MediaRecorder?>(null) }
-    var outputFile by remember { mutableStateOf<File?>(null) }
-
-    LaunchedEffect(isRecording) {
-        if (isRecording) {
-            val start = SystemClock.elapsedRealtime()
-            while (isRecording) {
-                elapsedTime = SystemClock.elapsedRealtime() - start
-                delay(1000)
-            }
-        }
-    }
-
-    DisposableEffect(Unit) {
-        onDispose {
-            try { recorder?.stop() } catch (_: Exception) { }
-            recorder?.release()
-            recorder = null
-        }
-    }
-
-    AlertDialog(
-        onDismissRequest = {
-            try { recorder?.stop() } catch (_: Exception) { }
-            recorder?.release()
-            recorder = null
-            onCancel()
-        },
-        title = { Text(text = if (isRecording) "Recording audio" else "Record audio") },
-        text = {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Surface(
-                    modifier = Modifier.size(90.dp),
-                    shape = CircleShape,
-                    color = if (isRecording) Color(0xFFF8EDED) else Color(0xFFF5F5F5)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Outlined.Mic,
-                            contentDescription = null,
-                            tint = if (isRecording) SaayaEmergencyRed else Color(0xFF777777),
-                            modifier = Modifier.size(35.dp)
-                        )
-                    }
-                }
-                Spacer(Modifier.height(15.dp))
-                Text(text = formatRecordingTime(elapsedTime), fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = SaayaBlack)
-                Spacer(Modifier.height(8.dp))
-                Text(text = if (isRecording) "Recording... tap stop when finished." else "Record a voice note or relevant sound.", fontSize = 10.sp, color = SaayaTextSecondary)
-            }
-        },
-        confirmButton = {
-            if (!isRecording) {
-                Button(
-                    onClick = {
-                        val file = File(context.cacheDir, "saaya_audio_${System.currentTimeMillis()}.m4a")
-                        val newRecorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                            MediaRecorder(context)
-                        } else {
-                            @Suppress("DEPRECATION")
-                            MediaRecorder()
-                        }
-                        try {
-                            newRecorder.apply {
-                                setAudioSource(MediaRecorder.AudioSource.MIC)
-                                setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-                                setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-                                setOutputFile(file.absolutePath)
-                                prepare()
-                                start()
-                            }
-                            outputFile = file
-                            recorder = newRecorder
-                            isRecording = true
-                        } catch (_: Exception) {
-                            newRecorder.release()
-                        }
-                    }
-                ) {
-                    Icon(Icons.Outlined.Mic, null)
-                    Spacer(Modifier.width(6.dp))
-                    Text("START RECORDING")
-                }
-            } else {
-                Button(
-                    onClick = {
-                        try { recorder?.stop() } catch (_: Exception) { }
-                        recorder?.release()
-                        recorder = null
-                        isRecording = false
-                        onFinished()
-                    }
-                ) {
-                    Text(text = "STOP & CONTINUE")
-                }
-            }
-        },
-        dismissButton = {
-            TextButton(
-                onClick = {
-                    try { recorder?.stop() } catch (_: Exception) { }
-                    recorder?.release()
-                    recorder = null
-                    onCancel()
-                }
-            ) {
-                Text("CANCEL")
-            }
-        }
-    )
-}
-
-@Composable
-private fun DetailRow(icon: ImageVector, title: String, value: String) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(imageVector = icon, contentDescription = null, tint = SaayaTextSecondary, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(9.dp))
-        Column {
-            Text(text = title, fontSize = 8.sp, fontWeight = FontWeight.Bold, color = SaayaTextSecondary)
-            Spacer(Modifier.height(2.dp))
-            Text(text = value, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = SaayaBlack)
-        }
-    }
-}
-
-@Composable
-private fun EvidenceDetailRow(icon: ImageVector, text: String) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(11.dp),
-        color = Color(0xFFF7F7F7)
-    ) {
-        Row(modifier = Modifier.padding(11.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(imageVector = icon, contentDescription = null, tint = SaayaBlack, modifier = Modifier.size(19.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(text = text, fontSize = 9.sp, color = SaayaBlack)
-            Spacer(Modifier.weight(1f))
-            Icon(imageVector = Icons.Outlined.PlayArrow, contentDescription = null, tint = SaayaTextSecondary, modifier = Modifier.size(17.dp))
-        }
-    }
-}
-
-private fun formatRecordingTime(milliseconds: Long): String {
-    val seconds = milliseconds / 1000
-    val minutes = seconds / 60
-    val remainingSeconds = seconds % 60
-    return String.format(Locale.getDefault(), "%02d:%02d", minutes, remainingSeconds)
-}
-
-@SuppressLint("MissingPermission")
-private fun getCurrentLocation(context: Context, onLocation: (Location) -> Unit) {
-    val client = LocationServices.getFusedLocationProviderClient(context)
-    client.lastLocation.addOnSuccessListener {
-        if (it != null) {
-            onLocation(it)
+            }) { Text(if (player == null) "Play audio" else "Stop audio") }
+            if (playbackError) Text("This recording could not be played.")
+            DisposableEffect(file) { onDispose { player?.release() } }
         }
     }
 }

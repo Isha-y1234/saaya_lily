@@ -49,7 +49,7 @@ class EvidenceStorage:
         except (BotoCoreError, ClientError):
             raise HTTPException(503, "Evidence storage unavailable. Retry later.") from None
 
-    def verify(self, doc):
+    def verify(self, doc, *, wav=False):
         try:
             client = self.client()
             head = client.head_object(Bucket=self.bucket, Key=doc["objectKey"])
@@ -63,8 +63,12 @@ class EvidenceStorage:
                 prefix = result["Body"].read(32)
             finally:
                 result["Body"].close()
-            valid = (prefix.startswith(b"\xff\xd8\xff") if doc["mediaType"] == "image/jpeg" else
-                     len(prefix) >= 12 and prefix[4:8] == b"ftyp")
+            if wav:
+                valid = len(prefix) >= 12 and prefix[:4] == b"RIFF" and prefix[8:12] == b"WAVE"
+            elif doc["mediaType"] == "image/jpeg":
+                valid = prefix.startswith(b"\xff\xd8\xff")
+            else:
+                valid = len(prefix) >= 12 and prefix[4:8] == b"ftyp"
             if not valid:
                 raise HTTPException(409, "Uploaded content does not match media type")
             modified = head.get("LastModified")
