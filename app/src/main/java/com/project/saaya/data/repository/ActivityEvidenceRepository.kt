@@ -7,9 +7,9 @@ import com.google.gson.JsonParser
 import com.project.saaya.data.remote.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import retrofit2.HttpException
 import java.io.File
-import java.security.MessageDigest
+import android.util.Base64
+import retrofit2.HttpException
 
 internal fun activityExtension(kind: String): String = when (kind) {
     "photo" -> "jpg"
@@ -27,12 +27,17 @@ internal class ActivityEvidenceRepository(context: Context, owner: String, val a
     fun media(id: String, kind: String) = File(local, "$id.${activityExtension(kind)}")
     private fun journal(id: String) = AtomicFile(File(local, "$id.json"))
     private fun attempt(id: String) = File(local, "$id.upload")
-    data class Entry(val capture: ActivityCapture, val queued: Boolean)
+    // Legacy journals used queued to distinguish saved evidence from an unfinished details dialog.
+    data class Entry(val capture: ActivityCapture, val queued: Boolean, val analysis: ActivityAnalysis? = null) {
+        fun item(): ActivityItem = capture.run {
+            ActivityItem(requestId, requestId, kind, capturedAt, details, latitude, longitude, fileSize,
+                when (kind) { "photo" -> "image/jpeg"; "audio" -> "audio/wav"; "video" -> "video/mp4"; else -> null },
+                analysis)
+        }
+    }
 
     private fun read(id: String): Entry? = try {
-        val data = JsonParser.parseString(journal(id).readFully().decodeToString()).asJsonObject
-        if (data.has("capture")) gson.fromJson(data, Entry::class.java)
-        else Entry(gson.fromJson(data, ActivityCapture::class.java), queued = true)
+        decodeActivityJournal(journal(id).readFully().decodeToString(), gson)
     } catch (_: Exception) { null }
 
     suspend fun pending(): List<Entry> = withContext(Dispatchers.IO) {
@@ -40,15 +45,15 @@ internal class ActivityEvidenceRepository(context: Context, owner: String, val a
             .sortedByDescending { it.capture.capturedAt }
     }
 
-    suspend fun queuedCapture(id: String): ActivityCapture? = withContext(Dispatchers.IO) {
-        read(id)?.takeIf { it.queued }?.capture
+    suspend fun save(capture: ActivityCapture, queued: Boolean = false) = withContext(Dispatchers.IO) {
+        write(Entry(capture, queued, read(capture.requestId)?.analysis))
     }
 
-    suspend fun save(capture: ActivityCapture, queued: Boolean = false) = withContext(Dispatchers.IO) {
-        val target = journal(capture.requestId)
+    private fun write(entry: Entry) {
+        val target = journal(entry.capture.requestId)
         val stream = target.startWrite()
         try {
-            stream.write(gson.toJson(Entry(capture, queued)).encodeToByteArray())
+            stream.write(gson.toJson(entry).encodeToByteArray())
             target.finishWrite(stream)
         } catch (error: Exception) {
             target.failWrite(stream)
@@ -62,18 +67,12 @@ internal class ActivityEvidenceRepository(context: Context, owner: String, val a
         if (capture.kind != "note") media(capture.requestId, capture.kind).delete()
     }
 
-    suspend fun upload(capture: ActivityCapture, progress: (Float) -> Unit) {
-        synchronizeActivityCapture(capture, api, put = { grant ->
-            val file = media(capture.requestId, capture.kind)
-            val mime = requireNotNull(grant.item.mediaType)
-            withContext(Dispatchers.IO) {
-                check(file.length() == capture.fileSize)
-                transfer.put(requireNotNull(grant.uploadUrl), requireNotNull(grant.headers), file, mime, progress)
-            }
-        }, confirmed = { discard(capture) })
-    }
-
     suspend fun preview(item: ActivityItem): File = withContext(Dispatchers.IO) {
+        if (item.id == item.requestId) {
+            val original = media(item.requestId, item.kind)
+            check(original.isFile && original.length() == item.fileSize) { "Local original unavailable" }
+            return@withContext original
+        }
         val grant = api.download(item.id)
         val target = File(cache, "${item.id}.${activityExtension(item.kind)}")
         if (!target.exists() || target.length() != item.fileSize) {
@@ -87,61 +86,111 @@ internal class ActivityEvidenceRepository(context: Context, owner: String, val a
         if (item.kind != "note") File(cache, "${item.id}.${activityExtension(item.kind)}").delete()
     }
 
-    suspend fun prepare(item: ActivityItem): List<String> {
-        if (item.kind == "note") return emptyList()
-        val audio = api.config().audioEnabled
-        if (item.kind == "audio" && !audio) error("Audio transcription is awaiting Cloudflare WAV verification.")
-        val original = preview(item)
-        val directory = withContext(Dispatchers.IO) {
-            File(cache, "derived-${item.id}").apply { mkdirs() }
+    suspend fun analyze(item: ActivityItem, provider: String, progress: (String) -> Unit, updated: suspend (ActivityItem) -> Unit) {
+        val entry = withContext(Dispatchers.IO) { read(item.requestId) } ?: importLegacy(item)
+        var job = entry.analysis?.takeUnless { it.state == "FAILED" }
+            ?: ActivityAnalysis("READY", emptyList(), emptyList(), null, null)
+        suspend fun checkpoint(state: String, reason: String? = null, report: ActivityReport? = null) {
+            job = job.copy(state = state, reason = reason, report = report)
+            val next = entry.copy(analysis = job)
+            withContext(Dispatchers.IO) { write(next) }
+            updated(next.item())
         }
+        val directory = File(cache, "derived-${entry.capture.requestId}")
+        checkpoint("READY")
         try {
-            val assets = withContext(Dispatchers.IO) {
-                if (item.kind == "audio") listOf(DerivedAsset(original, "audio", 0))
-                else AnalysisPreprocessor().prepare(original, directory, 3, audio)
-            }
-            return assets.map { asset ->
-                val hash = withContext(Dispatchers.IO) {
-                    MessageDigest.getInstance("SHA-256").digest(asset.file.readBytes()).joinToString("") { "%02x".format(it) }
+            val assets = if (item.kind == "note") emptyList() else {
+                progress("Preparing media on this phone…")
+                val audio = api.config().audioEnabled
+                if (item.kind == "audio" && !audio) {
+                    checkpoint("PAUSED", "Cloudflare WAV transcription is awaiting verification.")
+                    return
                 }
-                val grant = api.asset(item.id, ActivityAsset(asset.kind, asset.file.length(), asset.offsetMs, hash))
-                if (!grant.complete) {
-                    withContext(Dispatchers.IO) {
-                        transfer.put(requireNotNull(grant.uploadUrl), requireNotNull(grant.headers), asset.file,
-                            if (asset.kind == "frame") "image/jpeg" else "audio/wav") { }
-                    }
-                    api.completeAsset(item.id, grant.assetId)
+                val original = preview(entry.item())
+                withContext(Dispatchers.IO) {
+                    if (item.kind == "audio") listOf(DerivedAsset(original, "audio", 0))
+                    else AnalysisPreprocessor().prepare(original, directory, 3, audio)
                 }
-                grant.assetId
             }
+            for ((index, asset) in assets.withIndex()) {
+                val previous = job.stages.indexOfFirst { it.kind == asset.kind && it.offsetMs == asset.offsetMs }
+                if (previous >= 0 && job.stages[previous].status != "unavailable") continue
+                progress("Analysing media ${index + 1} of ${assets.size}…")
+                val encoded = withContext(Dispatchers.IO) {
+                    check(asset.file.length() in 1..1_000_000)
+                    Base64.encodeToString(asset.file.readBytes(), Base64.NO_WRAP)
+                }
+                val result = api.analyzeLocal(LocalActivityTask(asset.kind, consent = true, media = encoded))
+                if (result.status in setOf("retry", "quota")) {
+                    checkpoint("PAUSED", result.reason)
+                    return
+                }
+                val stage = ActivityStage(asset.kind, result.status, result.reason, asset.offsetMs, null,
+                    result.result?.let { gson.fromJson(it, ActivityStageResult::class.java) })
+                val stages = job.stages.toMutableList()
+                if (previous >= 0) stages[previous] = stage else stages.add(stage)
+                job = job.copy(stages = stages)
+                checkpoint("READY")
+            }
+            if (item.kind != "note" && job.stages.none { it.status == "ok" }) {
+                checkpoint("FAILED", "Cloudflare returned no usable media findings. You can retry.")
+                return
+            }
+            progress("Preparing your AI report…")
+            fun reportContext(limit: Int) = gson.toJson(mapOf(
+                "evidenceId" to entry.capture.requestId, "kind" to item.kind, "capturedAt" to item.capturedAt,
+                "userDescription" to item.details.take(limit), "descriptionTruncated" to (item.details.length > limit),
+                "sources" to job.stages.map { stage -> mapOf("kind" to stage.kind, "offsetMs" to stage.offsetMs,
+                    "status" to stage.status, "transcript" to stage.result?.text?.take(minOf(800, limit)),
+                    "observations" to stage.result?.observations.orEmpty().take(3).map { it.take(minOf(180, limit)) }) }))
+            val context = reportContext(2000).takeIf { it.length <= 10000 } ?: reportContext(110)
+            val result = api.analyzeLocal(LocalActivityTask("report", consent = true, context = context,
+                synthesisProvider = provider, synthesisConsent = provider))
+            val partial = job.stages.any { it.status != "ok" } ||
+                (item.kind == "video" && job.stages.none { it.kind == "audio" && it.status == "ok" })
+            val report = result.result?.takeIf { result.status == "ok" }?.let { gson.fromJson(it, ActivityReport::class.java) }
+            val state = when {
+                result.status == "uncertain" -> "UNCERTAIN"
+                report == null -> "PAUSED"
+                partial -> "PARTIAL"
+                else -> "COMPLETE"
+            }
+            checkpoint(state, result.reason, report)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (error: HttpException) {
+            val reason = when (error.code()) {
+                401 -> "Sign in again to analyse this capture."
+                403 -> "Confirm consent for the selected analysis provider."
+                409 -> "The selected provider is unavailable. Select Cloudflare and confirm consent again."
+                413 -> "The prepared analysis input exceeds the server limit."
+                422 -> "The prepared analysis input was rejected. Your original is saved."
+                429 -> "Activity analysis is busy or its daily allowance is exhausted. Try again later."
+                503 -> "The analysis service is unavailable or awaiting verification."
+                else -> "The server could not complete analysis. Your original is saved."
+            }
+            checkpoint("PAUSED", reason)
+        } catch (error: Exception) {
+            checkpoint("PAUSED", "Analysis could not continue. The original is saved here; retry when connected.")
+            throw error
         } finally {
             withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) { directory.deleteRecursively() }
         }
     }
-}
 
-internal suspend fun synchronizeActivityCapture(
-    capture: ActivityCapture,
-    api: ActivityEvidenceApi,
-    put: suspend (ActivityGrant) -> Unit,
-    confirmed: suspend () -> Unit
-) {
-    val grant = api.reserve(capture)
-    val saved = if (grant.complete) grant.item else {
-        check(capture.kind != "note")
-        val existing = try {
-            api.complete(grant.evidenceId)
-        } catch (error: HttpException) {
-            if (error.code() != 409) throw error
-            null
-        }
-        existing ?: run {
-            put(grant)
-            api.complete(grant.evidenceId)
+    private suspend fun importLegacy(item: ActivityItem): Entry {
+        val capture = ActivityCapture(item.requestId, item.kind, item.capturedAt, item.details, item.latitude,
+            item.longitude, item.fileSize)
+        val source = if (item.kind == "note") null else preview(item)
+        return withContext(Dispatchers.IO) {
+            source?.copyTo(media(capture.requestId, capture.kind), overwrite = true)
+            Entry(capture, true).also(::write)
         }
     }
-    check(saved.id == grant.evidenceId && saved.requestId == capture.requestId &&
-        saved.kind == capture.kind && saved.fileSize == capture.fileSize && saved.state == "COMPLETE" &&
-        (capture.kind == "note" || !saved.uploadedAt.isNullOrBlank()))
-    confirmed()
+}
+
+internal fun decodeActivityJournal(json: String, gson: Gson): ActivityEvidenceRepository.Entry {
+    val data = JsonParser.parseString(json).asJsonObject
+    return if (data.has("capture")) gson.fromJson(data, ActivityEvidenceRepository.Entry::class.java)
+    else ActivityEvidenceRepository.Entry(gson.fromJson(data, ActivityCapture::class.java), queued = true)
 }

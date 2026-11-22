@@ -140,8 +140,10 @@ def cloud_configuration():
     return endpoint, token, secret, account
 
 
-def invoke(payload):
+def invoke(payload, *, activity_local=False):
     endpoint, token, secret, account = cloud_configuration()
+    if activity_local:
+        endpoint = endpoint.rstrip("/") + "/activity-local"
     # No redirects/retries: an ambiguous inference must not be executed twice.
     try:
         response = requests.post(endpoint, json=payload, headers={"Authorization": "Bearer " + secret,

@@ -67,3 +67,4 @@ saaya-backend/.pytest_cache/
 **/.env
 **/.env.*
 !**/.env.example
+/saaya-backend/.local-adaption/

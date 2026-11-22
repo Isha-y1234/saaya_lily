@@ -1,5 +1,7 @@
 """Private Activity evidence and consented analysis, independent of incidents."""
 import hashlib
+import base64
+import binascii
 import json
 import os
 from datetime import timedelta, timezone
@@ -8,10 +10,11 @@ from uuid import UUID
 
 from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError, model_validator
 from pymongo.errors import DuplicateKeyError
+from starlette.concurrency import run_in_threadpool
 
-from app import activity_adaption, analysis
+from app import analysis, evidence_intelligence
 from app.auth import CurrentUser
 from app.database import get_database
 
@@ -62,6 +65,7 @@ def private(response: Response):
 
 
 def indexes(db):
+    db["activity_synthesis_results"].create_index("createdAt", expireAfterSeconds=604800)
     db["activity_evidence"].create_index([("ownerId", 1), ("requestId", 1)], unique=True)
     db["activity_evidence"].create_index([("ownerId", 1), ("state", 1), ("_id", -1)])
     db["activity_assets"].create_index([("evidenceId", 1), ("fingerprint", 1)], unique=True)
@@ -177,11 +181,112 @@ def archive(eid: str, user: CurrentUser, db=Depends(get_database), _=Depends(pri
 
 @router.get("/analysis-config")
 def configuration(user: CurrentUser, _=Depends(private)):
-    return {"audioEnabled": audio_enabled()}
+    return {"audioEnabled": audio_enabled(), "synthesisProvider": evidence_intelligence.preferred_provider()}
 
 
 def audio_enabled():
     return os.getenv("AI_WHISPER_WAV_VERIFIED") == "true"
+
+
+class LocalAnalysis(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["frame", "audio", "report"]
+    consent: Literal[True]
+    media: str | None = Field(default=None, max_length=1333336)
+    context: str | None = Field(default=None, max_length=10000)
+    synthesisProvider: evidence_intelligence.Provider = "cloudflare"
+    synthesisConsent: evidence_intelligence.Provider | None = None
+
+
+@router.post("/local-analysis")
+async def local_analysis(request: Request, user: CurrentUser, db=Depends(get_database), _=Depends(private)):
+    # Authenticate before reading a bounded body. The media is forwarded in memory and is never stored.
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > 1340000:
+            raise HTTPException(413, "Analysis input exceeds size limit")
+        body.extend(chunk)
+    try:
+        task = LocalAnalysis.model_validate_json(body)
+    except ValidationError:
+        raise HTTPException(422, "Invalid consent or local analysis input") from None
+    if task.synthesisProvider != "cloudflare":
+        if task.kind != "report" or task.synthesisConsent != task.synthesisProvider:
+            raise HTTPException(403, "Explicit consent for the selected synthesis provider is required")
+        if task.synthesisProvider != evidence_intelligence.preferred_provider():
+            raise HTTPException(409, "The selected synthesis provider is not enabled")
+        if not task.context or task.media is not None:
+            raise HTTPException(422, "A text-only evidence context is required")
+        try:
+            evidence = evidence_intelligence.activity_evidence(task.context)
+        except ValueError:
+            raise HTTPException(422, "No valid source-linked evidence is available") from None
+        owner = str(user["_id"])
+        await run_in_threadpool(analysis.rate_limit, db, "activity:" + owner)
+        return await evidence_intelligence.synthesize_once(db, owner, task.synthesisProvider, evidence)
+    return await run_in_threadpool(process_local_analysis, db, str(user["_id"]), task)
+
+
+def process_local_analysis(db, owner, task):
+    kind = task.kind
+    payload = {"kind": kind, "model": {"frame": analysis.VISION, "audio": analysis.AUDIO, "report": analysis.TEXT}[kind]}
+    source_ids = set()
+    if kind == "report":
+        if task.media is not None or not task.context:
+            raise HTTPException(422, "Report context is required")
+        try:
+            evidence = evidence_intelligence.activity_evidence(task.context)
+        except ValueError:
+            raise HTTPException(422, "No valid source-linked evidence is available") from None
+        context = evidence.model_dump(mode="json", exclude={"location"})
+        context["descriptionTruncated"] = json.loads(task.context).get("descriptionTruncated") is True
+        payload["context"] = json.dumps(context, ensure_ascii=False)
+        source_ids = {source.id for source in evidence.sources}
+    else:
+        if not task.media or task.context is not None:
+            raise HTTPException(422, "Media input is required")
+        if kind == "audio" and not audio_enabled():
+            raise HTTPException(503, "Verified WAV transcription is disabled")
+        try:
+            decoded = base64.b64decode(task.media, validate=True)
+        except (ValueError, binascii.Error):
+            raise HTTPException(422, "Invalid media encoding") from None
+        maximum = 960044 if kind == "audio" else 1000000
+        if not 1 <= len(decoded) <= maximum:
+            raise HTTPException(413, "Derived media exceeds size limit")
+        payload.update(media=task.media, size=len(decoded), sha256=hashlib.sha256(decoded).hexdigest())
+    analysis.cloud_configuration()
+    analysis.rate_limit(db, "activity:" + owner)
+    cost = {"frame": 700, "audio": 100, "report": 1200}[kind]
+    if not analysis.atomic_allow(db, f"activity-local:{ObjectId()}", cost,
+                                 analysis.limit("AI_DAILY_NEURONS", 8000, 1, 9000), owner):
+        raise HTTPException(429, "Cloudflare analysis budget exhausted")
+    result = analysis.invoke(payload, activity_local=True)
+    if not isinstance(result, dict) or result.get("status") not in ("ok", "quota", "retry", "unavailable", "uncertain"):
+        return {"status": "unavailable", "reason": "Cloudflare returned an invalid analysis response."}
+    reason = result.get("reason")
+    if not isinstance(reason, str):
+        reason = None
+    if result.get("status") == "quota":
+        identity = os.getenv("CLOUDFLARE_ACCOUNT_ID", "unconfigured") + ":" + analysis.now().strftime("%Y-%m-%d")
+        db["analysis_usage"].find_one_and_update({"_id": identity}, {"$set": {"blocked": True}})
+    if result["status"] != "ok":
+        return {"status": result["status"], "reason": reason}
+    output = result.get("result")
+    fields = ("observations", "interpretations", "uncertainties", "evidenceReferences")
+    if not isinstance(output, dict) or (
+        kind == "audio" and (not isinstance(output.get("text"), str) or not output["text"].strip())
+    ) or (
+        kind != "audio" and any(not isinstance(output.get(key), list) or
+                                any(not isinstance(item, str) for item in output[key]) for key in fields)
+    ):
+        return {"status": "unavailable", "reason": "Cloudflare returned incomplete analysis findings."}
+    if kind == "report":
+        if not any(value.strip() for value in output["uncertainties"]):
+            return {"status": "unavailable", "reason": "Cloudflare omitted uncertainty from the report."}
+        output = {**output, "provider": "Cloudflare",
+                  "evidenceReferences": list(dict.fromkeys(ref for ref in output["evidenceReferences"] if ref in source_ids))}
+    return {"status": "ok", "reason": reason, "result": output}
 
 
 @router.post("/{eid}/assets")
@@ -332,10 +437,6 @@ def summarize(db, item, state):
         stage["kind"] == "audio" and stage["status"] == "ok" for stage in stages)
     partial = missing_audio or any(stage["status"] != "ok" for stage in stages)
     coverage_reason = "Video audio was unavailable or omitted." if missing_audio else None
-    interpreted = activity_adaption.interpret(context, str(item["_id"]))
-    if interpreted is not None:
-        state.update(state="PARTIAL" if partial else "COMPLETE", report=interpreted, reason=coverage_reason)
-        return
     try:
         analysis.cloud_configuration()
         if not analysis.atomic_allow(db, f"activity:{item['_id']}:report:{state['attempt']}", 1200,

@@ -125,3 +125,56 @@ test('bounded frame bytes sent directly from B2 to exact model',async()=>{
   });
   assert.equal((await result.json()).status,'ok');assert.equal(calls.length,2);assert.match(calls[1],/llama-3.2-11b-vision-instruct$/);
 });
+test('local Activity frame reaches existing vision model without B2', async () => {
+  const data = {kind:'frame', model:models.frame, size:jpeg.length, media:Buffer.from(jpeg).toString('base64'),
+    sha256:Buffer.from(await crypto.subtle.digest('SHA-256',jpeg)).toString('hex')};
+  const request = req(data);
+  const local = new Request('https://fixture.workers.dev/activity-local', {method:'POST', headers:request.headers, body:JSON.stringify(data)});
+  let calls = 0;
+  const result = await handle(local, env, async (target, options) => {
+    calls++;
+    assert.match(String(target), /api\.cloudflare\.com.*llama-3\.2-11b-vision-instruct$/);
+    assert.deepEqual(JSON.parse(options.body).image, Array.from(jpeg));
+    return Response.json({success:true,result:{response:JSON.stringify({observations:[],interpretations:[],uncertainties:[],evidenceReferences:[]})}});
+  });
+  assert.equal((await result.json()).status, 'ok');
+  assert.equal(calls, 1);
+});
+test('local Activity WAV uses the existing Whisper binary contract without B2', async () => {
+  const bytes = wav();
+  const data = {kind:'audio', model:models.audio, size:bytes.length, media:Buffer.from(bytes).toString('base64'),
+    sha256:Buffer.from(await crypto.subtle.digest('SHA-256',bytes)).toString('hex')};
+  const local = new Request('https://fixture.workers.dev/activity-local', {method:'POST', headers:req(data).headers, body:JSON.stringify(data)});
+  let calls = 0;
+  const result = await handle(local, {...env, WHISPER_WAV_VERIFIED:'true'}, async (target, options) => {
+    calls++;
+    assert.match(String(target), /api\.cloudflare\.com.*\/whisper$/);
+    assert.equal(options.headers['Content-Type'], 'audio/wav');
+    assert.deepEqual(Buffer.from(options.body), Buffer.from(bytes));
+    return Response.json({success:true,result:{text:'fixture speech'}});
+  });
+  assert.equal((await result.json()).result.text, 'fixture speech');
+  assert.equal(calls, 1);
+});
+
+test('local Activity report sends only supplied source context to Cloudflare synthesis', async () => {
+  const context = JSON.stringify({kind:'video',missingCoverage:true,sources:[
+    {id:'note',kind:'note',text:'Synthetic user statement.',offsetMs:null},
+    {id:'source-01',kind:'vision',text:'Two figures are visible.',offsetMs:2400},
+  ]});
+  const data = {kind:'report',model:models.report,context};
+  const local = new Request('https://fixture.workers.dev/activity-local', {method:'POST', headers:req(data).headers, body:JSON.stringify(data)});
+  const report = {observations:['Two figures are visible.'],interpretations:[],
+    uncertainties:['Audio was unavailable.'],evidenceReferences:['source-01']};
+  let calls = 0;
+  const result = await handle(local, env, async (target, options) => {
+    calls++;
+    assert.match(String(target), /api\.cloudflare\.com.*llama-3\.2-3b-instruct$/);
+    const input = JSON.parse(options.body);
+    assert.match(input.messages[0].content, /single local Activity capture.*supplied source IDs/);
+    assert.equal(input.messages[1].content, context);
+    return Response.json({success:true,result:{response:JSON.stringify(report)}});
+  });
+  assert.equal(calls, 1);
+  assert.deepEqual((await result.json()).result, {...report,confidence:'unverified'});
+});

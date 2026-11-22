@@ -58,24 +58,34 @@ export async function handle(request, env, fetcher=fetch) {
   if(env.FREE_PLAN_CONFIRMED!=='true') return reply({status:'unavailable',reason:'Free-plan setup incomplete.'});
   let invoked=false;
   try {
-    const data=JSON.parse(new TextDecoder().decode(await bounded(request,24000)));
+    const activityLocal = new URL(request.url).pathname.endsWith('/activity-local');
+    const data=JSON.parse(new TextDecoder().decode(await bounded(request,activityLocal ? 1340000 : 24000)));
     if(!models[data.kind] || data.model!==models[data.kind]) throw Error('model');
     const account=request.headers.get('X-Cf-Account'), token=request.headers.get('X-Cf-Token');
     if(!/^[a-f0-9]{32}$/.test(account||'') || !token) throw Error('configuration');
     let input, audioDuration=0;
     if(data.kind==='report') {
       if(typeof data.context!=='string' || data.context.length>16000) throw Error('context');
-      input={messages:[{role:'system',content:safety+' Generate a chronological incident report. Preserve supplied timestamps and offsets. Participant statements are not observed facts.'},
+      const task = activityLocal
+        ? ' Generate a report for a single local Activity capture. Treat note and transcript sources as statements. Use only supplied source IDs in evidenceReferences. Include at least one non-empty uncertainty covering missing information or limitations.'
+        : ' Generate a chronological incident report.';
+      input={messages:[{role:'system',content:safety+task+' Preserve supplied timestamps and offsets. Participant statements are not observed facts.'},
         {role:'user',content:data.context}],max_tokens:1024,temperature:0};
     } else {
-      const url=new URL(data.url);
-      if(url.protocol!=='https:' || url.hostname!==env.B2_HOST || url.username || url.password ||
-         !url.pathname.startsWith('/saaya-evidence/analysis/') || !url.searchParams.has('X-Amz-Signature')) throw Error('url');
-      if(data.kind==='audio' && (!data.versionId || url.searchParams.get('versionId')!==data.versionId)) throw Error('version');
       if(!Number.isInteger(data.size)||data.size<1||data.size>1000000) throw Error('size');
-      const media=await fetcher(url,{redirect:'error',signal:AbortSignal.timeout(15000)});
-      if(data.kind==='audio' && media.headers.get('x-amz-version-id')!==data.versionId) throw Error('response version');
-      const bytes=await bounded(media,data.size);
+      let bytes;
+      if (activityLocal) {
+        if (typeof data.media !== 'string' || data.media.length !== 4 * Math.ceil(data.size / 3)) throw Error('media');
+        bytes = Uint8Array.from(atob(data.media), c => c.charCodeAt(0));
+      } else {
+        const url=new URL(data.url);
+        if(url.protocol!=='https:' || url.hostname!==env.B2_HOST || url.username || url.password ||
+           !url.pathname.startsWith('/saaya-evidence/analysis/') || !url.searchParams.has('X-Amz-Signature')) throw Error('url');
+        if(data.kind==='audio' && (!data.versionId || url.searchParams.get('versionId')!==data.versionId)) throw Error('version');
+        const media=await fetcher(url,{redirect:'error',signal:AbortSignal.timeout(15000)});
+        if(data.kind==='audio' && media.headers.get('x-amz-version-id')!==data.versionId) throw Error('response version');
+        bytes=await bounded(media,data.size);
+      }
       const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),x=>x.toString(16).padStart(2,'0')).join('');
       if(bytes.length!==data.size || hash!==data.sha256) throw Error('integrity');
       if(data.kind==='frame') {

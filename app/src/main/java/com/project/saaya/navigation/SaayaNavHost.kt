@@ -117,8 +117,8 @@ fun SaayaNavHost(
         val activityApi = remember(authViewModel.retrofit) {
             authViewModel.retrofit.create(com.project.saaya.data.remote.ActivityEvidenceApi::class.java)
         }
-        LaunchedEffect(user.id, activityApi) {
-            com.project.saaya.data.repository.ActivityUploadWork.recover(activityContext, user.id, activityApi)
+        LaunchedEffect(user.id) {
+            com.project.saaya.data.repository.ActivityUploadWork.cancelLegacyUploads(activityContext, user.id)
         }
         FcmRegistrationEffect(user.id, currentProfile.onboardingComplete)
         val notificationApi = remember(authViewModel.retrofit) {

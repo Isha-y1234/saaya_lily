@@ -1,4 +1,6 @@
 import json
+import base64
+import hashlib
 from datetime import datetime, timezone
 from uuid import uuid4
 
@@ -8,6 +10,32 @@ from app import analysis
 from test_evidence import s3
 
 BASE = "/activity/evidence"
+
+
+def test_local_media_analysis_requires_owner_session_and_consent_without_storage(client, database, sign_in, monkeypatch):
+    _, owner, _ = sign_in("local-activity")
+    monkeypatch.setattr(analysis, "cloud_configuration", lambda: None)
+    calls = []
+
+    def invoke(payload, *, activity_local):
+        assert activity_local
+        calls.append(payload)
+        return {"status": "ok", "result": {"observations": ["fixture"], "interpretations": [],
+                                            "uncertainties": [], "evidenceReferences": []}}
+
+    monkeypatch.setattr(analysis, "invoke", invoke)
+    media = b"\xff\xd8\xfffixture"
+    body = {"kind": "frame", "media": base64.b64encode(media).decode(), "consent": True}
+    path = BASE + "/local-analysis"
+    assert client.post(path, json=body).status_code == 401
+    assert client.post(path, headers=owner, json={**body, "consent": False}).status_code == 422
+    assert client.post(path, headers=owner, json={**body, "media": "not base64"}).status_code == 422
+    assert client.post(path, headers=owner, json=body).json()["status"] == "ok"
+    assert calls == [{"kind": "frame", "model": analysis.VISION, "media": body["media"],
+                     "size": len(media), "sha256": hashlib.sha256(media).hexdigest()}]
+    assert not database["activity_evidence"].documents
+    assert not database["activity_assets"].documents
+    assert not database["incidents"].documents
 
 
 def capture(kind="note", **changes):
@@ -138,24 +166,71 @@ def test_definite_failure_requires_explicit_retry(client, sign_in, monkeypatch):
     assert len(calls) == 2
 
 
-def test_adaption_is_used_only_after_explicit_analysis_consent(client, sign_in, monkeypatch):
-    from app import activity_adaption
+def test_adaption_is_used_only_after_provider_consent_and_is_idempotent(client, sign_in, monkeypatch):
+    from app import evidence_intelligence
 
     _, owner, _ = sign_in("activity-adaption")
     calls = []
 
-    def interpret(context, identity):
-        calls.append(json.loads(context))
-        assert calls[-1]["evidenceId"] == identity
-        return {"observations": [], "interpretations": [], "uncertainties": ["Only a user statement was supplied"],
-                "evidenceReferences": [identity], "provider": "Adaption-trained SAAYA"}
+    async def infer(evidence):
+        calls.append(evidence)
+        return {"status": "ok", "result": {"provider": "Adaption pretrained"}}
 
-    monkeypatch.setattr(activity_adaption, "interpret", interpret)
-    item = client.post(BASE, headers=owner, json=capture()).json()["item"]
+    monkeypatch.setattr(evidence_intelligence, "adaption_report", infer)
+    monkeypatch.setenv("AI_SYNTHESIS_PROVIDER", "adaption")
+    monkeypatch.setenv("ADAPTION_API_KEY", "fixture-key")
+    context = json.dumps({"kind": "note", "evidenceId": str(uuid4()), "userDescription": "Mujhe yaad nahi.",
+                          "sources": []})
+    path = BASE + "/local-analysis"
+    body = {"kind": "report", "context": context, "consent": True, "synthesisProvider": "adaption"}
+    assert client.post(path, json=body).status_code == 401
+    assert client.post(path, headers=owner, json=body).status_code == 403
+    assert client.post(path, headers=owner, json={**body, "synthesisProvider": "checkpoint",
+                       "synthesisConsent": "checkpoint"}).status_code == 409
     assert not calls
-    path = f"{BASE}/{item['id']}/analysis"
-    assert client.post(path, headers=owner, json={"consent": False}).status_code == 422
-    assert not calls
-    report = client.post(path, headers=owner, json={"consent": True}).json()["analysis"]
-    assert report["state"] == "COMPLETE" and report["report"]["provider"] == "Adaption-trained SAAYA"
+    body["synthesisConsent"] = "adaption"
+    first = client.post(path, headers=owner, json=body)
+    assert first.json()["result"]["provider"] == "Adaption pretrained"
+    assert client.post(path, headers=owner, json=body).json() == first.json()
     assert len(calls) == 1
+
+    monkeypatch.setattr(analysis, "cloud_configuration", lambda: None)
+    def cloud(payload, *, activity_local):
+        assert activity_local and payload["model"] == analysis.TEXT
+        assert json.loads(payload["context"])["sources"][0]["id"] == "note"
+        return {"status": "ok", "result": {"observations": [], "interpretations": [],
+                                            "uncertainties": ["Fixture"], "evidenceReferences": ["note", "unknown"]}}
+    monkeypatch.setattr(analysis, "invoke", cloud)
+    explicit_cloud = {**body, "synthesisProvider": "cloudflare", "synthesisConsent": "cloudflare"}
+    output = client.post(path, headers=owner, json=explicit_cloud).json()["result"]
+    assert output["provider"] == "Cloudflare"
+    assert output["evidenceReferences"] == ["note"]
+    assert len(calls) == 1
+
+
+def test_checkpoint_config_requires_verified_persistent_host(client, sign_in, monkeypatch):
+    _, headers, _ = sign_in("checkpoint-config")
+    monkeypatch.setenv("AI_SYNTHESIS_PROVIDER", "checkpoint")
+    monkeypatch.setenv("ACTIVITY_INFERENCE_TOKEN", "fixture-token")
+    monkeypatch.setenv("ACTIVITY_INFERENCE_CHECKPOINT", "fixture-alias")
+    monkeypatch.setenv("ACTIVITY_INFERENCE_URL", "https://inference.example/v1/chat/completions")
+    monkeypatch.delenv("ACTIVITY_INFERENCE_VERIFIED", raising=False)
+    path = BASE + "/analysis-config"
+    assert client.get(path, headers=headers).json()["synthesisProvider"] == "cloudflare"
+    monkeypatch.setenv("ACTIVITY_INFERENCE_VERIFIED", "true")
+    assert client.get(path, headers=headers).json()["synthesisProvider"] == "checkpoint"
+    monkeypatch.setenv("ACTIVITY_INFERENCE_URL", "https://colab.research.google.com/v1/chat/completions")
+    assert client.get(path, headers=headers).json()["synthesisProvider"] == "cloudflare"
+
+
+def test_local_report_rejects_invalid_context_and_incomplete_provider_response(client, database, sign_in, monkeypatch):
+    _, headers, _ = sign_in("local-report-contract")
+    monkeypatch.setattr(analysis, "cloud_configuration", lambda: None)
+    monkeypatch.setattr(analysis, "invoke", lambda payload, *, activity_local: {"status": "ok", "result": {}})
+    body = {"kind": "report", "consent": True}
+    path = BASE + "/local-analysis"
+    assert client.post(path, headers=headers, json={**body, "context": "{}"}).status_code == 422
+    note = json.dumps({"kind": "note", "evidenceId": str(uuid4()), "userDescription": "Synthetic note", "sources": []})
+    result = client.post(path, headers=headers, json={**body, "context": note}).json()
+    assert result == {"status": "unavailable", "reason": "Cloudflare returned incomplete analysis findings."}
+    assert not database["incidents"].documents and not database["activity_evidence"].documents

@@ -24,11 +24,15 @@ internal object ActivityAiReport {
         activityCoordinates(item.latitude, item.longitude)?.let(::line)
         heading("User description")
         line(item.details.ifBlank { "No description provided." })
+        if (item.details.isNotBlank()) line("Text synthesis source: note")
         heading("AI findings · unverified")
         line("Capture time is device-reported. Sampled video frames can miss events. Frame offsets are requested sampling positions.")
         job.reason?.let(::line)
         job.report?.let { report ->
             line("Interpretation provider: ${report.provider ?: "Cloudflare"}")
+            report.evidenceReferences.orEmpty().takeIf { it.isNotEmpty() }?.let {
+                line("Report references: ${it.joinToString()}")
+            }
             listOf("Observations" to report.observations, "Interpretations" to report.interpretations,
                 "Uncertainties" to report.uncertainties).forEach { (label, values) ->
                 if (values.isNotEmpty()) {
@@ -37,10 +41,11 @@ internal object ActivityAiReport {
                 }
             }
         }
-        job.stages.sortedBy { it.offsetMs }.forEach { stage ->
+        job.stages.withIndex().sortedBy { it.value.offsetMs }.forEach { (index, stage) ->
             heading(if (stage.kind == "audio") "Whisper transcription" else "Vision frame")
             line(listOfNotNull(stage.sourceTimestamp, stage.offsetMs?.let { "Source offset: $it ms" })
                 .ifEmpty { listOf("Source time unavailable") }.joinToString(" · "))
+            if (stage.status == "ok") line(String.format(Locale.US, "Text synthesis source: source-%02d", index + 1))
             stage.reason?.let(::line)
             stage.result?.let { result ->
                 result.observations.orEmpty().forEach(::line)

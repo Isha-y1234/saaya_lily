@@ -60,33 +60,22 @@ data class ActivityReport(
     val observations: List<String>,
     val interpretations: List<String>,
     val uncertainties: List<String>,
-    val provider: String? = null
+    val provider: String? = null,
+    val evidenceReferences: List<String>? = null
 )
 
 data class ActivityPage(val items: List<ActivityItem>, val nextBefore: String?)
-data class ActivityGrant(
-    val evidenceId: String,
-    val complete: Boolean,
-    val uploadUrl: String?,
-    val headers: Map<String, String>?,
-    val item: ActivityItem
-) {
-    override fun toString() = "ActivityGrant(complete=$complete)"
-}
-
-data class ActivityAsset(val kind: String, val fileSize: Long, val offsetMs: Long, val sha256: String, val consent: Boolean = true)
-data class ActivityRun(val assetIds: List<String>, val consent: Boolean = true, val retry: Boolean = false)
-data class ActivityConfig(val audioEnabled: Boolean)
+data class ActivityConfig(val audioEnabled: Boolean, val synthesisProvider: String? = null)
+data class LocalActivityTask(val kind: String, val consent: Boolean, val media: String? = null, val context: String? = null,
+    val synthesisProvider: String = "cloudflare", val synthesisConsent: String? = null)
+data class LocalActivityResult(val status: String, val reason: String?, val result: com.google.gson.JsonObject?)
 
 interface ActivityEvidenceApi {
+    @POST("activity/evidence/local-analysis")
+    suspend fun analyzeLocal(@Body task: LocalActivityTask): LocalActivityResult
+
     @GET("activity/evidence")
     suspend fun list(@Query("before") before: String? = null): ActivityPage
-
-    @POST("activity/evidence")
-    suspend fun reserve(@Body capture: ActivityCapture): ActivityGrant
-
-    @POST("activity/evidence/{id}/complete")
-    suspend fun complete(@Path("id") id: String): ActivityItem
 
     @POST("activity/evidence/{id}/download")
     suspend fun download(@Path("id") id: String): EvidenceDownload
@@ -97,12 +86,4 @@ interface ActivityEvidenceApi {
     @GET("activity/evidence/analysis-config")
     suspend fun config(): ActivityConfig
 
-    @POST("activity/evidence/{id}/assets")
-    suspend fun asset(@Path("id") id: String, @Body asset: ActivityAsset): AnalysisGrant
-
-    @POST("activity/evidence/{id}/assets/{asset}/complete")
-    suspend fun completeAsset(@Path("id") id: String, @Path("asset") asset: String): AnalysisGrant
-
-    @POST("activity/evidence/{id}/analysis")
-    suspend fun analyze(@Path("id") id: String, @Body run: ActivityRun): ActivityItem
 }
