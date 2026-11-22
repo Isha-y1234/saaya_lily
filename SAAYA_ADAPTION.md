@@ -93,6 +93,34 @@ The CLI produces per-case results, failure reasons, counts by language, and a de
 
 ### Primary dataset audit
 
+#### Persistent checkpoint server
+
+The repository includes an offline-pinned vLLM launcher and a separate HTTPS gateway in `saaya-backend/ml/checkpoint_server.py`. The audit found no immutable training-base revision in the saved run, live read-only run metadata, adapter configuration, export configuration, tokenizer configuration, or trainer state. The configured local Hugging Face cache was absent, and no checkpoint URL or token was configured locally. The public revision used in Colab remains an experimental base. Cloudflare remains the default.
+
+Use an existing, approved Linux GPU host with matching CUDA and a vLLM release that supports `Qwen3_5ForConditionalGeneration` and LoRA. On that host, install vLLM using its platform-specific wheel and make `fastapi`, `uvicorn`, and `requests` available to the launcher. Mount the independently verified Together snapshot read-only in a directory named for its immutable 40-character commit. Mount the two existing extracted adapter files read-only. The launcher checks their recorded SHA-256 values and serves only alias `saaya-adapter` with maximum LoRA rank 64. Its engine is offline and binds only to loopback.
+
+| Inference-host variable | Value |
+| --- | --- |
+| `SAAYA_TRAINING_BASE_ID` | `togethercomputer/Qwen3.5-4B` |
+| `SAAYA_TRAINING_BASE_REVISION` | Independently established exact training commit, 40 lowercase hexadecimal characters |
+| `SAAYA_BASE_SNAPSHOT` | Local directory for that commit containing the model configuration, tokenizer and weights |
+| `SAAYA_ADAPTER_DIR` | Local directory containing the verified extracted adapter files |
+| `SAAYA_INFERENCE_TOKEN` | Secret bearer token of at least 32 ASCII characters without whitespace |
+| `SAAYA_TLS_CERT`, `SAAYA_TLS_KEY` | Paths to trusted full-chain TLS certificate and matching private key |
+| `SAAYA_HTTPS_BIND`, `SAAYA_HTTPS_PORT` | Optional interface and port, defaults `0.0.0.0` and `8443`. Restrict reachability with the host firewall. |
+
+Run from `saaya-backend`. Use separate supervised services for the engine and gateway.
+
+```bash
+python -m ml.checkpoint_server preflight
+python -m ml.checkpoint_server engine
+python -m ml.checkpoint_server gateway
+```
+
+Verify that the HTTPS gateway rejects missing credentials and the base-model alias, and that a consented synthetic Activity report returns the exact adapter alias and passes grounding validation. The gateway exposes only `POST /v1/chat/completions`, forwards neither tools nor override settings, and disables access logging. The exact snapshot provenance must be established independently; a directory name and an architecture match cannot prove it.
+
+Only after verification, use the existing Render names `ACTIVITY_INFERENCE_URL=https://<host>:8443/v1/chat/completions`, `ACTIVITY_INFERENCE_TOKEN` equal to the host secret, `ACTIVITY_INFERENCE_CHECKPOINT=saaya-adapter`, `ACTIVITY_INFERENCE_VERIFIED=true`, and `AI_SYNTHESIS_PROVIDER=checkpoint`. Keep `AI_SYNTHESIS_PROVIDER=cloudflare` and the verification flag false until then. Keep all existing Cloudflare Worker and media-analysis settings, and leave Android's default Cloudflare selection in place. This package has no impact on Incident/SOS. [vLLM installation](https://docs.vllm.ai/en/latest/getting_started/installation/gpu/) · [vLLM LoRA serving](https://docs.vllm.ai/en/latest/features/lora/)
+
 #### Trained checkpoint inference preflight
 
 Run `e25840e1-6a32-4055-821a-daf3f670edd1` exported a verified Zstandard-compressed tar at `saaya-backend/.local-adaption/autoscientist-completed/e25840e1-6a32-4055-821a-daf3f670edd1-best.tar.zst`. Its SHA-256 is `9e6a5a3f6153d22f251c11e1575b5734e2f12ebccbd66b5d9c2457cf511356df`. The adapter metadata specifies `togethercomputer/Qwen3.5-4B`, architecture `Qwen3_5ForConditionalGeneration`, rank 48, and alpha 96. It does not contain a base revision. The reported repository returned HTTP 401 without registry access, so obtain the pinned base snapshot from Adaption. The public Qwen model revision has no verified equivalence to the checkpoint's base.

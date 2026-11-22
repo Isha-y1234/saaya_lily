@@ -40,6 +40,8 @@ def interpret(context, instructions):
                 return {"status": "unavailable", "reason": "The SAAYA checkpoint host rejected its server credentials."}
             if code in (429, 502, 503):
                 return {"status": "retry", "reason": "The SAAYA checkpoint host is busy or starting. Retry later."}
+            if code == 504:
+                return {"status": "uncertain", "reason": "The SAAYA checkpoint request outcome could not be confirmed."}
             if code != 200:
                 return {"status": "unavailable", "reason": "The SAAYA checkpoint host rejected the inference request."}
             body = bytearray()
