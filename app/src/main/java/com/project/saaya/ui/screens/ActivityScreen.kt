@@ -118,10 +118,7 @@ fun ActivityScreen(
             try { availableProvider = api.config().synthesisProvider }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { availableProvider = null }
-            if (provider != "cloudflare" && provider != availableProvider) {
-                provider = "cloudflare"
-                consent = false
-            }
+            if (provider != "cloudflare" && provider != availableProvider) consent = false
         }
     }
     var preview by remember(userId, selectedId) { mutableStateOf<File?>(null) }
@@ -663,21 +660,29 @@ fun ActivityScreen(
                         TextButton(enabled = !saving, onClick = { selectedId = null; reportId = item.id }) { Text("View AI Report") }
                         TextButton(enabled = !saving, onClick = { downloadReport(item) }) { Text("Download AI Report") }
                     }
-                    if (job?.state !in setOf("COMPLETE", "PARTIAL", "UNCERTAIN")) {
-                        val alternative = availableProvider?.takeIf { it == "adaption" || it == "checkpoint" }
-                        if (alternative != null) TextButton(enabled = !saving, onClick = {
-                            provider = if (provider == "cloudflare") alternative else "cloudflare"
+                    val alternative = availableProvider?.takeIf { it == "adaption" || it == "checkpoint" }
+                    val providerAvailable = provider == "cloudflare" || provider == alternative
+                    if (job?.state != "UNCERTAIN" && (job?.state !in setOf("COMPLETE", "PARTIAL") ||
+                        alternative != null || !providerAvailable)) {
+                        if (alternative != null || !providerAvailable) TextButton(enabled = !saving, onClick = {
+                            provider = if (provider == "cloudflare") requireNotNull(alternative) else "cloudflare"
                             consent = false
-                        }) { Text(if (provider == "cloudflare") "Use SAAYA Evidence Intelligence" else "Use Cloudflare synthesis") }
+                        }) { Text(when {
+                            provider != "cloudflare" -> "Use Cloudflare synthesis"
+                            alternative == "checkpoint" -> "Use trained SAAYA model"
+                            else -> "Use Adaption hosted synthesis"
+                        }) }
                         Row {
-                            Checkbox(checked = consent, onCheckedChange = { consent = it }, enabled = !saving)
+                            Checkbox(checked = consent, onCheckedChange = { consent = it }, enabled = !saving && providerAvailable)
                             Text(when (provider) {
                                 "adaption" -> "Allow Cloudflare media analysis and Adaption Labs text synthesis. Originals stay on this phone."
                                 "checkpoint" -> "Allow Cloudflare media analysis and text synthesis by the configured SAAYA checkpoint."
                                 else -> "Allow Cloudflare to analyse selected media and descriptions. Originals stay on this phone."
                             })
                         }
-                        TextButton(enabled = consent && !saving && !(job?.state == "FAILED" && job.attempt >= 2), onClick = {
+                        if (!providerAvailable) Text("The selected synthesis provider is unavailable.")
+                        TextButton(enabled = providerAvailable && consent && !saving && !(job?.state == "FAILED" && job.attempt >= 2), onClick = {
+                            consent = false
                             perform(if (item.kind == "audio") "Audio analysis could not start. Verify Cloudflare WAV support and retry."
                                 else "Could not advance analysis. Refresh and retry.") {
                                 try {
@@ -688,7 +693,12 @@ fun ActivityScreen(
                                     }
                                 } finally { analysisProgress = null }
                             }
-                        }) { Text(when (job?.state) { null -> "Analyse with AI"; "PAUSED", "FAILED" -> "Retry analysis"; else -> "Continue analysis" }) }
+                        }) { Text(when (job?.state) {
+                            null -> "Analyse with AI"
+                            "PAUSED", "FAILED" -> "Retry analysis"
+                            "COMPLETE", "PARTIAL" -> "Generate another report"
+                            else -> "Continue analysis"
+                        }) }
                         if (job?.state == "FAILED" && job.attempt >= 2) Text("Retry limit reached.")
                     }
                     if (saving) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -928,8 +938,8 @@ private fun analysisStatus(state: String?): String = when (state) {
 }
 
 private fun ActivityAnalysis?.hasActivityReport(): Boolean =
-    this != null && state in setOf("COMPLETE", "PARTIAL", "UNCERTAIN") &&
-        (report != null || stages.any { it.status == "ok" && it.result != null })
+    this != null && (report != null || (state in setOf("COMPLETE", "PARTIAL", "UNCERTAIN") &&
+        stages.any { it.status == "ok" && it.result != null }))
 
 @Composable
 private fun ActivityPreview(file: File, kind: String) {

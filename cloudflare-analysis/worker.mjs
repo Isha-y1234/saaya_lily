@@ -57,8 +57,9 @@ export async function handle(request, env, fetcher=fetch) {
      request.headers.get('Authorization')!==`Bearer ${env.AI_WORKER_SECRET}`) return reply({status:'unavailable'},403);
   if(env.FREE_PLAN_CONFIRMED!=='true') return reply({status:'unavailable',reason:'Free-plan setup incomplete.'});
   let invoked=false;
+  let activityLocal=false, providerResponded=false;
   try {
-    const activityLocal = new URL(request.url).pathname.endsWith('/activity-local');
+    activityLocal = new URL(request.url).pathname.endsWith('/activity-local');
     const data=JSON.parse(new TextDecoder().decode(await bounded(request,activityLocal ? 1340000 : 24000)));
     if(!models[data.kind] || data.model!==models[data.kind]) throw Error('model');
     const account=request.headers.get('X-Cf-Account'), token=request.headers.get('X-Cf-Token');
@@ -104,11 +105,15 @@ export async function handle(request, env, fetcher=fetch) {
       method:'POST',redirect:'error',signal:AbortSignal.timeout(45000),
       headers:{Authorization:`Bearer ${token}`,'Content-Type':data.kind==='audio'?'audio/wav':'application/json'},
       body:data.kind==='audio'?input:JSON.stringify(input)});
-    const value=JSON.parse(new TextDecoder().decode(await bounded({body:response.body,headers:response.headers},48000)));
+    const responseBytes=await bounded({body:response.body,headers:response.headers},48000);
+    providerResponded=true;
+    const value=JSON.parse(new TextDecoder().decode(responseBytes));
     const codes=(value.errors||[]).map(e=>e.code);
     if(codes.includes(3036)) return reply({status:'quota',reason:'Cloudflare daily free allowance exhausted. Analysis paused until 00:00 UTC.'});
     if(codes.includes(3040)) return reply({status:'retry',reason:'Cloudflare capacity unavailable. Retry later.'});
     if(codes.includes(5035)) return reply({status:'unavailable',reason:'Model requires payment; paid inference is forbidden.'});
+    if(activityLocal && (response.status===401 || response.status===403))
+      return reply({status:'unavailable',reason:'Cloudflare Workers AI rejected the account credentials or model access.'});
     if(!response.ok || value.success===false || !value.result) throw Error('inference');
     // Provider output is always labelled unverified, never an observed fact or executable action.
     let output=value.result;
@@ -128,7 +133,9 @@ export async function handle(request, env, fetcher=fetch) {
     }
     return reply({status:'ok',result:output,usage:value.result.usage||null,
       reason:'AI-generated interpretation/transcription; unverified and potentially inaccurate.'});
-  } catch { return reply({status:invoked?'uncertain':'unavailable',reason:invoked?
+  } catch {
+    if(activityLocal && providerResponded) return reply({status:'unavailable',reason:'Cloudflare returned an invalid or rejected Activity analysis response.'});
+    return reply({status:invoked?'uncertain':'unavailable',reason:invoked?
     'AI call unavailable or outcome unknown; no automatic repeat.':'Asset unavailable, expired, invalid or setup incomplete.'}); }
 }
 export default {fetch(request, env) { return handle(request, env); }};

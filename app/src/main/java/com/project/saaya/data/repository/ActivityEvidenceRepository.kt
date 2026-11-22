@@ -90,7 +90,9 @@ internal class ActivityEvidenceRepository(context: Context, owner: String, val a
         val entry = withContext(Dispatchers.IO) { read(item.requestId) } ?: importLegacy(item)
         var job = entry.analysis?.takeUnless { it.state == "FAILED" }
             ?: ActivityAnalysis("READY", emptyList(), emptyList(), null, null)
-        suspend fun checkpoint(state: String, reason: String? = null, report: ActivityReport? = null) {
+        val reuseFindings = job.report != null
+        var phase = "Cloudflare media preparation"
+        suspend fun checkpoint(state: String, reason: String? = null, report: ActivityReport? = job.report) {
             job = job.copy(state = state, reason = reason, report = report)
             val next = entry.copy(analysis = job)
             withContext(Dispatchers.IO) { write(next) }
@@ -99,7 +101,7 @@ internal class ActivityEvidenceRepository(context: Context, owner: String, val a
         val directory = File(cache, "derived-${entry.capture.requestId}")
         checkpoint("READY")
         try {
-            val assets = if (item.kind == "note") emptyList() else {
+            val assets = if (item.kind == "note" || reuseFindings) emptyList() else {
                 progress("Preparing media on this phone…")
                 val audio = api.config().audioEnabled
                 if (item.kind == "audio" && !audio) {
@@ -120,9 +122,10 @@ internal class ActivityEvidenceRepository(context: Context, owner: String, val a
                     check(asset.file.length() in 1..1_000_000)
                     Base64.encodeToString(asset.file.readBytes(), Base64.NO_WRAP)
                 }
+                phase = if (asset.kind == "audio") "Cloudflare Whisper" else "Cloudflare Vision"
                 val result = api.analyzeLocal(LocalActivityTask(asset.kind, consent = true, media = encoded))
                 if (result.status in setOf("retry", "quota")) {
-                    checkpoint("PAUSED", result.reason)
+                    checkpoint("PAUSED", "$phase: ${result.reason ?: "Retry later."}")
                     return
                 }
                 val stage = ActivityStage(asset.kind, result.status, result.reason, asset.offsetMs, null,
@@ -133,8 +136,16 @@ internal class ActivityEvidenceRepository(context: Context, owner: String, val a
                 checkpoint("READY")
             }
             if (item.kind != "note" && job.stages.none { it.status == "ok" }) {
-                checkpoint("FAILED", "Cloudflare returned no usable media findings. You can retry.")
+                val last = job.stages.lastOrNull { it.reason != null }
+                val uncertain = job.stages.any { it.status == "uncertain" }
+                checkpoint(if (uncertain) "UNCERTAIN" else "FAILED",
+                    last?.reason ?: "Cloudflare returned no usable media findings.")
                 return
+            }
+            phase = when (provider) {
+                "checkpoint" -> "Adaption-trained SAAYA report synthesis"
+                "adaption" -> "Adaption hosted report synthesis"
+                else -> "Cloudflare report synthesis"
             }
             progress("Preparing your AI report…")
             fun reportContext(limit: Int) = gson.toJson(mapOf(
@@ -155,24 +166,24 @@ internal class ActivityEvidenceRepository(context: Context, owner: String, val a
                 partial -> "PARTIAL"
                 else -> "COMPLETE"
             }
-            checkpoint(state, result.reason, report)
+            checkpoint(state, if (report != null) result.reason else "$phase: ${result.reason ?: "No valid report was returned."}",
+                report ?: job.report)
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (error: HttpException) {
             val reason = when (error.code()) {
                 401 -> "Sign in again to analyse this capture."
                 403 -> "Confirm consent for the selected analysis provider."
-                409 -> "The selected provider is unavailable. Select Cloudflare and confirm consent again."
+                409 -> "The selected provider is disabled or changed. Reopen Activity for the current provider settings."
                 413 -> "The prepared analysis input exceeds the server limit."
                 422 -> "The prepared analysis input was rejected. Your original is saved."
                 429 -> "Activity analysis is busy or its daily allowance is exhausted. Try again later."
-                503 -> "The analysis service is unavailable or awaiting verification."
+                503 -> activityUnavailableReason(gson, error)
                 else -> "The server could not complete analysis. Your original is saved."
             }
-            checkpoint("PAUSED", reason)
+            checkpoint("PAUSED", "$phase: $reason")
         } catch (error: Exception) {
-            checkpoint("PAUSED", "Analysis could not continue. The original is saved here; retry when connected.")
-            throw error
+            checkpoint("PAUSED", "$phase could not continue. The original is still saved. Try again when the service is reachable.")
         } finally {
             withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) { directory.deleteRecursively() }
         }
@@ -186,6 +197,19 @@ internal class ActivityEvidenceRepository(context: Context, owner: String, val a
             source?.copyTo(media(capture.requestId, capture.kind), overwrite = true)
             Entry(capture, true).also(::write)
         }
+    }
+}
+
+private fun activityUnavailableReason(gson: Gson, error: HttpException): String {
+    val detail = runCatching {
+        val body = error.response()?.errorBody()?.string()
+        gson.fromJson(body, com.google.gson.JsonObject::class.java)?.get("detail")?.asString
+    }.getOrNull()
+    return when (detail) {
+        "Cloud analysis is not configured" -> "The Cloudflare Worker URL needs to be configured."
+        "Cloud analysis free-plan setup is incomplete" -> "Cloudflare account credentials or the free-plan verification flag need attention."
+        "Verified WAV transcription is disabled" -> "Cloudflare WAV transcription is awaiting verification."
+        else -> "The analysis service is temporarily unavailable."
     }
 }
 

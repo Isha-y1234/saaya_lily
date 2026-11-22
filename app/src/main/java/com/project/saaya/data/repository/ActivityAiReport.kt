@@ -40,6 +40,14 @@ internal object ActivityAiReport {
                     values.forEach(::line)
                 }
             }
+            report.groundedReport?.let { grounded ->
+                if (grounded.abstain) line("The report did not establish a safety event.")
+                if (grounded.claims.isNotEmpty()) heading("Claim sources")
+                grounded.claims.forEach { claim ->
+                    val offset = claim.offsetMs?.let { "$it ms" } ?: "offset unavailable"
+                    line("${claim.category} · ${claim.sourceId} · $offset\nSource quote: ${claim.quote}")
+                }
+            }
         }
         job.stages.withIndex().sortedBy { it.value.offsetMs }.forEach { (index, stage) ->
             heading(if (stage.kind == "audio") "Whisper transcription" else "Vision frame")

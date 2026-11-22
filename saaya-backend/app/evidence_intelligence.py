@@ -186,13 +186,15 @@ async def synthesize(provider, evidence):
     # The configured checkpoint adapter verifies the returned model alias. There is no hosted fallback.
     context = evidence.model_dump_json()
     if provider == "checkpoint":
-        result = await run_in_threadpool(activity_adaption.interpret, context, None,
-                                        structured=INSTRUCTIONS + "\n" + json.dumps(Report.model_json_schema()))
+        result = await run_in_threadpool(activity_adaption.interpret, context,
+                                         INSTRUCTIONS + "\n" + json.dumps(Report.model_json_schema()))
+        if result["status"] != "ok":
+            return result
         try:
-            report = validate_report(Report.model_validate(result), evidence)
+            report = validate_report(Report.model_validate(result["result"]), evidence)
         except ValueError:
             return {"status": "unavailable", "reason": "The configured SAAYA checkpoint returned no valid report."}
-        return {"status": "ok", "result": compatible(report, "SAAYA trained checkpoint")}
+        return {"status": "ok", "result": compatible(report, "Adaption-trained SAAYA")}
     return await run_in_threadpool(analysis.invoke, {"kind": "report", "model": analysis.TEXT, "context": context},
                                    activity_local=True)
 

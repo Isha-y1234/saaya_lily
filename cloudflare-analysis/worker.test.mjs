@@ -178,3 +178,13 @@ test('local Activity report sends only supplied source context to Cloudflare syn
   assert.equal(calls, 1);
   assert.deepEqual((await result.json()).result, {...report,confidence:'unverified'});
 });
+
+test('local Activity can retry invalid completed responses but preserves unknown outcomes', async () => {
+  const data = {kind:'report',model:models.report,context:'synthetic fixture'};
+  const local = () => new Request('https://fixture.workers.dev/activity-local',
+    {method:'POST',headers:req(data).headers,body:JSON.stringify(data)});
+  const invalid = await handle(local(),env,async()=>Response.json({success:true,result:{response:'invalid'}}));
+  assert.equal((await invalid.json()).status,'unavailable');
+  const lost = await handle(local(),env,async()=>{throw Error('synthetic timeout');});
+  assert.equal((await lost.json()).status,'uncertain');
+});

@@ -223,6 +223,49 @@ def test_checkpoint_config_requires_verified_persistent_host(client, sign_in, mo
     assert client.get(path, headers=headers).json()["synthesisProvider"] == "cloudflare"
 
 
+def test_consented_checkpoint_retries_busy_host_and_returns_grounded_report(client, sign_in, monkeypatch):
+    from unittest.mock import MagicMock
+    from app import activity_adaption
+
+    _, headers, _ = sign_in("activity-trained-checkpoint")
+    monkeypatch.setenv("AI_SYNTHESIS_PROVIDER", "checkpoint")
+    monkeypatch.setenv("ACTIVITY_INFERENCE_VERIFIED", "true")
+    monkeypatch.setenv("ACTIVITY_INFERENCE_URL", "https://inference.example/v1/chat/completions")
+    monkeypatch.setenv("ACTIVITY_INFERENCE_TOKEN", "fixture-token")
+    monkeypatch.setenv("ACTIVITY_INFERENCE_CHECKPOINT", "saaya-adapter")
+    report = {"claims": [{"category": "reported", "text": "Synthetic note", "sourceId": "note",
+                           "quote": "Synthetic note", "offsetMs": None}],
+              "uncertainties": ["Time is unknown."], "abstain": True}
+    responses = []
+    for status, alias in [(503, "saaya-adapter"), (200, "different-model"), (200, "saaya-adapter")]:
+        response = MagicMock()
+        response.__enter__.return_value.status_code = status
+        response.__enter__.return_value.iter_content.return_value = [json.dumps({
+            "model": alias, "choices": [{"message": {"content": json.dumps(report)}}],
+        }).encode()]
+        responses.append(response)
+    upstream = MagicMock(side_effect=responses)
+    monkeypatch.setattr(activity_adaption.requests, "post", upstream)
+    cf = MagicMock(side_effect=AssertionError("Unexpected Cloudflare synthesis fallback"))
+    monkeypatch.setattr(analysis, "invoke", cf)
+    payload = {"kind": "report", "consent": True, "synthesisProvider": "checkpoint",
+               "context": json.dumps({"kind": "note", "evidenceId": str(uuid4()),
+                                      "userDescription": "Synthetic note", "sources": []})}
+    path = BASE + "/local-analysis"
+    assert client.post(path, headers=headers, json=payload).status_code == 403
+    assert upstream.call_count == 0
+    payload["synthesisConsent"] = "checkpoint"
+    assert client.post(path, headers=headers, json=payload).json()["status"] == "retry"
+    assert client.post(path, headers=headers, json=payload).json()["status"] == "unavailable"
+    result = client.post(path, headers=headers, json=payload).json()
+    assert result["result"]["groundedReport"] == report
+    assert result["result"]["provider"] == "Adaption-trained SAAYA"
+    assert client.post(path, headers=headers, json=payload).json() == result
+    assert upstream.call_count == 3 and not cf.called
+    assert upstream.call_args.kwargs["json"]["model"] == "saaya-adapter"
+    assert "media" not in upstream.call_args.kwargs["json"]
+
+
 def test_local_report_rejects_invalid_context_and_incomplete_provider_response(client, database, sign_in, monkeypatch):
     _, headers, _ = sign_in("local-report-contract")
     monkeypatch.setattr(analysis, "cloud_configuration", lambda: None)

@@ -56,12 +56,16 @@ data class ActivityStageResult(
     val timestampDisclosure: String?
 )
 data class ActivityWord(val word: String, val start: Double, val end: Double)
+data class ActivityGroundedClaim(val category: String, val text: String, val sourceId: String,
+                                val quote: String, val offsetMs: Long?)
+data class ActivityGroundedReport(val claims: List<ActivityGroundedClaim>, val abstain: Boolean)
 data class ActivityReport(
     val observations: List<String>,
     val interpretations: List<String>,
     val uncertainties: List<String>,
     val provider: String? = null,
-    val evidenceReferences: List<String>? = null
+    val evidenceReferences: List<String>? = null,
+    val groundedReport: ActivityGroundedReport? = null
 )
 
 data class ActivityPage(val items: List<ActivityItem>, val nextBefore: String?)

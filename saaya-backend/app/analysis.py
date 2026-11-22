@@ -148,6 +148,10 @@ def invoke(payload, *, activity_local=False):
     try:
         response = requests.post(endpoint, json=payload, headers={"Authorization": "Bearer " + secret,
             "X-Cf-Token": token, "X-Cf-Account": account}, timeout=(5, 65), allow_redirects=False)
+        if activity_local and response.status_code in (401, 403):
+            return {"status": "unavailable", "reason": "The Cloudflare Worker rejected the server credentials."}
+        if activity_local and response.status_code in (429, 503):
+            return {"status": "retry", "reason": "The Cloudflare Worker is busy or unavailable. Retry later."}
         if response.status_code != 200 or len(response.content) > 64000:
             return {"status": "unavailable"}
         return response.json()
