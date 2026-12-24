@@ -4,15 +4,15 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationManagerCompat
-import com.project.saaya.MainActivity
 import com.project.saaya.data.local.EncryptedAuthSessionStore
 import com.project.saaya.data.remote.NotificationApiService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import retrofit2.Retrofit
-import retrofit2.converter.gson.GsonConverterFactory
+import kotlinx.coroutines.withTimeout
+import com.project.saaya.data.auth.SessionManager
+import com.project.saaya.data.remote.TrustedCircleDependencies
 
 class SosActionReceiver : BroadcastReceiver() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -34,19 +34,18 @@ class SosActionReceiver : BroadcastReceiver() {
     }
 
     private fun recordDismissal(context: Context, incidentId: String) {
-        val session = EncryptedAuthSessionStore(context).read() ?: return
-        // Use a simple temporary retrofit for the background action if the main one isn't accessible
-        // In a production app, use Dependency Injection (Hilt/Koin)
+        val store = EncryptedAuthSessionStore(context)
+        val session = store.read() ?: return
+        val pendingResult = goAsync()
         scope.launch {
             try {
-                val retrofit = Retrofit.Builder()
-                    .baseUrl("https://saaya-api.render.com/") // Base URL from project context
-                    .addConverterFactory(GsonConverterFactory.create())
-                    .build()
-                val api = retrofit.create(NotificationApiService::class.java)
-                api.dismissAlert(incidentId)
-            } catch (e: Exception) {
-                // Silently fail or retry with WorkManager
+                val sessions = SessionManager(store).apply { activate(session) }
+                val api = TrustedCircleDependencies.createRetrofit(sessions).create(NotificationApiService::class.java)
+                withTimeout(8000) { api.dismissAlert(incidentId) }
+            } catch (_: Exception) {
+                // Local notification dismissal still works when the backend is unreachable.
+            } finally {
+                pendingResult.finish()
             }
         }
     }

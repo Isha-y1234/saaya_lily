@@ -1,3 +1,791 @@
+# Emulator recording readiness
+
+Only ignored `local.properties` was switched to `SAAYA_LOCAL_BACKEND=true`; no product,
+authentication, provider, retrieval, validation or backend source changes were made for
+recording preparation. The restored SOS contact editor/save callback remains present.
+The existing isolated backend on port 8000 was reused, with its existing service isolation
+unchanged. No extra services were disabled and no Render environment was touched.
+
+The emulator-local debug APK was built with `-PsaayaLocalBackend=true` and installed as an
+update without clearing data. Normal Google sign-in succeeded after a stale non-local
+session returned 401. The user completed the existing personal eligibility/privacy setup.
+The actual authenticated local note → Adaption → report → native PDF device check passed:
+**retrieval=true, 2 examples, validated_extractive**. The multiple-attachment autosave/reopen/remove device check also passed (one focused local-only test). The restored normal calling/profile
+and original production service implementations are preserved; no SOS/calls/alerts ran.
+
+Durable APK copies (outside Gradle's managed packaging directory):
+
+- `app/build/demo-artifacts/saaya-emulator-local-debug.apk` — localhost via 10.0.2.2:8000.
+- `app/build/demo-artifacts/saaya-production-debug.apk` — Render, LOCAL_EMULATOR_BACKEND=false.
+
+Gradle removed the earlier custom APK copy while repackaging its output directory. The
+production-targeted APK was rebuilt from the unchanged protected production source and
+retained separately; its current SHA is recorded below. A compatibility copy is also at
+the previous `app/build/outputs/apk/debug/saaya-production-debug.apk` path, but prefer the
+durable location above because later Gradle builds may clear managed output. Release
+configuration remains production-targeted regardless of the ignored debug preference.
+
+Local blockers for recording: Cloudflare Worker/account credentials, B2 and Firebase
+Admin credentials are absent. LiveKit settings exist for a shared service but no isolated
+test resource is configured, so the existing local launcher keeps LiveKit disabled. No
+successful live media processing, FCM delivery, B2 upload or LiveKit session is claimed.
+Capture and multi-attachment drafting remain available; unavailable media is labelled and
+a synthetic note can still produce a source-grounded report. The teammate owns Render.
+
+Suggested recording: Activity → Note → type synthetic Hinglish details → optionally add
+Photo/Video/Audio → read consent → Generate AI Report → show overview, Timeline, supporting
+quotes and uncertainties → expand Analysis details for genuine retrieval → Download PDF.
+Use the completed synthetic report for a guaranteed demonstration of the observed two
+retrieved examples; new requests use automatic search and may legitimately omit retrieval.
+Do not trigger SOS, calls or genuine recipient notifications during the video.
+
+No commit, push, deployment, data clear or app uninstall was performed.
+
+---
+
+# Physical-device repair and production status — 2026-12-04
+
+## Confirmed causes (actual phone, read-only checks)
+
+The connected CPH2487 phone already targets **https://narikavach-backend.onrender.com/**.
+Its existing authenticated session passed `/users/me` (200). Onboarding was complete and
+stored profile ownership matched the session, but **the saved SOS calling number was
+blank**. Home's existing blank-number guard routes to Profile before starting any backend
+incident/call. This guard is unchanged from pre-integration commit `4e383b8`.
+
+Profile received `onSaveSosContact` but did not render the already-existing
+`SosContactSection`, so users could reach Profile without being able to repair the missing
+number. That omission also exists in the original Git baseline. The section is now wired
+back to the existing save callback/DataStore. No contact was invented, copied across
+accounts, or set automatically. Account switching/backend user-ID changes clear local
+preferences under the existing isolation guard; this can explain a missing local setting,
+but the phone's past switching history cannot be established from the snapshot.
+
+The phone's authenticated **GET `/activity/evidence/analysis-config` returned 200 with
+`synthesisProvider=cloudflare` and `audioEnabled=false`**. This is the deployment/configuration
+mismatch behind unavailable Adaption on the phone. It is not a Google sign-in failure or
+an emulator URL in that installed APK. A new phone APK alone cannot enable Adaption on
+Render. The current backend must be deployed/enabled and must return `adaption`.
+The probe cannot distinguish old server code from missing/invalid private Adaption settings.
+
+## Production services and baseline comparison
+
+Compared current feature commit `d7e3404` against pre-integration `4e383b8`: Home SOS,
+SOS call/incident host, journey monitoring, profile ownership/onboarding, auth repository,
+normal backend startup, MongoDB configuration, FCM, LiveKit and B2 implementations were
+unchanged. Firebase `google-services.json` differs only by final newline, not configuration.
+The existing API URL and Google/signing/session configuration are retained.
+
+Real public Render checks:
+
+| Service/check | Observed result | Limit |
+| --- | --- | --- |
+| `/health` | 200, status ok | Confirms MongoDB ping; does not expose private URI/database name |
+| `/health/fcm` | initialized | No real delivery tested; deliveryVerified=false |
+| `/health/live` | configured | No real room/join/delivery tested; deliveryVerified=false |
+| Authenticated phone `/users/me` | 200 | Existing production session is accepted |
+| Authenticated phone analysis config | cloudflare; audioEnabled=false | Adaption unavailable; verified Whisper disabled |
+| B2 and Cloudflare extraction | Production code preserved | Private environment and actual storage/inference could not be verified through health APIs |
+
+The emulator launcher changes only **its own process environment**, never the local .env
+file or Render environment. Normal `uvicorn app.main:app` does not import it. It now refuses
+to run when Render environment markers are present, preventing accidental use as production
+startup. The existing isolated local process remains isolated; no additional services were
+disabled and no production secrets, environment variables or records were modified.
+
+A separate pre-existing notification dismissal client used obsolete
+`https://saaya-api.render.com/` without authentication. It now uses the normal authenticated
+`TrustedCircleDependencies` client, with a bounded asynchronous broadcast lifetime. This
+changes dismissal recording only; no alert was sent or dismissed during verification.
+
+## Built physical-device APK
+
+**`app/build/outputs/apk/debug/saaya-production-debug.apk`**
+
+SHA-256 after the emulator-preparation rebuild: `367b88f0bbf953713ce1b896e8e88b89375740b8e2fadefce46a5c1729a91a73`
+
+Built with **`-PsaayaLocalBackend=false`**. Verified generated
+`LOCAL_EMULATOR_BACKEND=false`, manifest selects `network_security_config_https`, and that
+policy denies cleartext. All ordinary/background notification API traffic uses the shared
+production client. This is a production-backend **debug-signed** APK with the existing
+package/signing setup, not a newly configured release signing identity. The corrected
+main APK has **not** been installed on the physical phone automatically. Only a separate
+read-only diagnostic test package was installed; its probe changed no phone profile.
+
+Install the named APK **as an update**, not by uninstalling/clearing data. Then open
+Profile → Safety settings → SOS contact, save the intended controlled calling number,
+and confirm it persists. A saved calling number is separate from Trusted Circle members.
+Do not substitute emergency-service numbers or unknown contacts for a controlled test.
+The existing missing-number and genuine eligibility/auth checks remain active.
+
+Rebuild/copy explicitly for a phone, from the repository root:
+
+```sh
+./gradlew --offline -PsaayaLocalBackend=false :app:assembleDebug
+cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/saaya-production-debug.apk
+```
+
+The ignored local preference currently also says `SAAYA_LOCAL_BACKEND=false`; the CLI
+flag overrides any later emulator setting. Use the named copy so a later emulator build
+does not accidentally replace the artifact you share with the phone.
+
+## Required operator action on Render (not performed by this agent)
+
+Deploy the reviewed current backend code to the existing Render service using your normal
+manual GitHub/Render process. Preserve all existing production environment values and use:
+
+- Root: `saaya-backend`
+- Build: `pip install -r requirements.txt`
+- Start: `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
+- Health path: `/health`
+- **Never** use `scripts/run_emulator_backend.py` as the Render start command.
+
+Verify the existing Adaption settings privately: `ADAPTION_API_KEY`,
+`ADAPTION_API_URL=https://api.prod.adaptionlabs.ai/api/v1/responses`,
+`ADAPTION_MODEL_ID=stack/gemma-4-26b-a4b-it-1`,
+`ADAPTION_DATASET_ID=9ee92f37-0575-4e0d-9b33-93dc7e530446`,
+`ADAPTION_ENABLED=true`, `ADAPTION_RAG_ENABLED=true`, `ADAPTION_TIMEOUT_SECONDS=60`.
+Do not replace the Render environment with local .env/.env.example values.
+
+Retain production `MONGODB_URI`, `MONGODB_DATABASE`, `GOOGLE_WEB_CLIENT_ID`, Firebase Admin
+secret-file path (`FIREBASE_SERVICE_ACCOUNT_FILE`), `LIVEKIT_URL`, `LIVEKIT_API_KEY`,
+`LIVEKIT_API_SECRET`, `B2_ENDPOINT_URL`, `B2_REGION`, `B2_APPLICATION_KEY_ID`,
+`B2_APPLICATION_KEY`, and `B2_BUCKET`. Media analysis also needs the existing
+`AI_WORKER_URL`, `AI_WORKER_SECRET`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`,
+and `AI_FREE_PLAN_CONFIRMED` with the Worker's matching `FREE_PLAN_CONFIRMED` setting. Restore established values only;
+no new services are required. `AI_WHISPER_WAV_VERIFIED=true` and the Worker's matching
+verification setting must only be enabled after real WAV verification. The observed
+production `audioEnabled=false` is a blocker for audio-only analysis, not a flag to bypass.
+Private B2/Cloudflare credentials cannot be inferred from public health checks.
+
+After deployment, the phone's authenticated analysis-config must return `adaption`.
+Generate a synthetic note report before testing media. Check real retrieval metadata rather
+than assuming search occurred. Then verify storage/media, LiveKit, FCM and journey behavior
+using only controlled test accounts/devices/recipients. Arrange those recipients and a
+controlled calling number before any intentional SOS test. The agent did not trigger SOS,
+create production test incidents, place calls or send real alerts.
+
+## Verification and remaining limits
+
+- **43 focused Android JVM tests passed**: auth, interceptor, incident repository/state and
+  evidence/report compatibility. Android compilation/APK assembly passed.
+- **132 focused backend tests passed**, with mocked/controlled external resources: SOS,
+  incident behavior, FCM failures, LiveKit, B2 evidence, readiness, Adaption and launcher guard.
+- **1 emulator storage test passed** in a unique cache-backed DataStore, verifying SOS-number
+  persistence for the same owner and isolation for different owners. Real profiles untouched.
+- **1 actual physical-phone read-only probe completed**, producing the confirmed origin,
+  missing SOS number, accepted session and incompatible provider settings above.
+
+These results do **not** prove complete physical-device functionality. Actual calling,
+FCM delivery, LiveKit media, live B2/Cloudflare operations and post-deployment Adaption on
+Render remain manual acceptance checks. The repair preserves the composer, validated
+inference/RAG and PDF implementation. No commit, push or deployment was performed.
+
+Changed in this repair: `ProfileScreen.kt`, `SosActionReceiver.kt`,
+`saaya-backend/scripts/run_emulator_backend.py`, this guide; added focused
+`SosPreferencesRepairTest.kt`, `ProductionReadOnlyProbeTest.kt`, and
+`saaya-backend/tests/test_emulator_launcher.py`.
+
+---
+
+# Unified mobile evidence drafts
+
+Activity retains Note, Photo, Video and Audio with lighter, softer capture cards. Each
+entry opens the same full-screen evidence composer. Notes auto-save to the existing
+owner-scoped local journal; Photo/Video/Audio controls use the existing camera intents,
+permissions and native WAV recorder. Up to **4 media attachments** can be added before
+analysis, individually previewed/removed, and resumed through the saved Draft row. There
+is no Save-and-Analyse split: the primary action is **Generate AI Report**, after explicit
+service-specific consent. Done returns to Activity without requiring a separate Save.
+The composer can be left during inference so other Activity/safety controls remain
+reachable; completed analysis does not force a report modal over another action.
+
+The working single-item analysis path is preserved. Combined drafts add client-side
+orchestration around the same authenticated APIs: per-item native preprocessing → existing
+Cloudflare extraction → **one** Adaption synthesis request. A small source plan keeps all
+attachments represented within the existing five-media-source/six-total-source contract.
+Single-video sampling retains three frames and optional verified audio; larger groups use
+fewer samples and disclose missing coverage. No backend, model/dataset IDs, retrieval,
+validator, credentials, network destinations or service settings were changed.
+
+Every original keeps its own UUID, kind and capture timestamp. Optional client-only report
+source metadata links `note`/`source-01` etc. back to the original capture and relative
+recording offset. Offsets from separate recordings are never presented as one global
+clock. Published evidence is kept unchanged. Legacy raw captures and previous journals
+remain readable, and previous reports remain accessible.
+
+When media processing is unavailable, originals and draft remain saved. A note plus
+unavailable media can produce an explicitly **partial** source-grounded report using only
+the note and successful sources. Media-only drafts pause with a clear message; a note can
+still be added before retrying. Ambiguous returned extraction outcomes are retained rather
+than automatically reissued. Source quotes and validated claims are not modified by the
+presentation layer. The report/PDF use more natural language, a Timeline, linked supporting
+evidence and secondary/collapsible technical details.
+
+Focused verification: **11 JVM tests passed** (report presentation, legacy/new journals,
+and every combination of up to four attachment kinds fitting the source budget).
+**2 emulator tests passed** for autosave/reopen/removal and a real authenticated synthetic
+note-plus-photo draft. The live combined test returned Adaption `validated_extractive`
+and actual retrieval; local photo extraction was unavailable and the report was correctly
+PARTIAL with only note-supported claims. A native combined PDF was generated. This does
+**not** establish successful live image/video/audio extraction or physical-device capture.
+Those remain manual checks with the existing provider credentials/hardware.
+
+The actual note-only composer UI was also verified: a synthetic note auto-saved, survived
+closing and APK reinstallation, reopened unchanged from Draft, and its **Generate AI
+Report** action opened a live Adaption report directly. Local logs showed one successful
+settings request and one report request, with no Cloudflare extraction for the note.
+A UI lifecycle issue found during this check was fixed by keying Compose repository/effect
+state on API client identity rather than Retrofit proxy equality; repeated settings reads
+stopped. This changes no backend destination, authentication or inference behavior.
+
+Changed client files: `ActivityScreen.kt`, `ActivityEvidenceRepository.kt`,
+`ActivityEvidenceApi.kt`, `ActivityReportPresentation.kt`, `ActivityReportView.kt`,
+`ActivityAiReport.kt`, and their focused tests. Added `EvidenceComposer.kt`,
+`CombinedEvidencePlan.kt`, `CombinedEvidencePlanTest.kt`, and `EvidenceDraftTest.kt`.
+No backend restart or deployment is needed for these changes.
+
+Manual testing (synthetic evidence/test account only):
+
+1. Open Activity → any capture entry. Confirm the shared **Your evidence** composer.
+2. Type a note, choose Done, reopen its Draft row and confirm the text was retained.
+3. Add Photo, Video and Audio through their chips. Complete native capture normally;
+   each item should appear with its own capture time. Preview/remove individual items.
+4. Read the consent, then Generate AI Report. Notes require only Adaption; media still
+   needs existing Cloudflare extraction. With unavailable media and a note, verify the
+   partial-report warning instead of a fabricated observation. A media-only outage should
+   preserve the draft and allow adding a note or retrying later.
+5. Inspect Timeline, supporting quotes and item-specific source details. Expand Analysis
+   details only when desired, and Download PDF. Check an older saved report still opens.
+
+Rebuild/install, from the repository root:
+
+```sh
+./gradlew --offline -PsaayaLocalBackend=true :app:assembleDebug
+"$HOME/Library/Android/sdk/platform-tools/adb" -s emulator-5554 install -r app/build/outputs/apk/debug/app-debug.apk
+"$HOME/Library/Android/sdk/platform-tools/adb" -s emulator-5554 shell am start -n com.project.saaya/.MainActivity
+```
+
+The persistent ignored local debug preference remains enabled; release remains Render.
+The existing isolated backend continues on port 8000. No commits, pushes or deployments
+were performed. No additional services were disabled.
+
+---
+
+# Provider-settings regression: installed APK targeted Render
+
+The failing installed app was inspected directly. Its manifest selected the HTTPS-only
+network configuration, and a read-only request using its real saved session logged:
+`origin=https://narikavach-backend.onrender.com/; provider=cloudflare`.
+The authenticated provider-settings endpoint succeeded, but returned the production
+backend's provider. The local backend received no Retry request. Its healthy `/health`
+was unrelated to the installed app's destination. No inference or report UI regression
+needed changing; the unified UI correctly rejected Cloudflare synthesis.
+
+The existing debug opt-in now also reads **`SAAYA_LOCAL_BACKEND=true` from ignored
+`local.properties`**, and this workspace has that setting enabled. This prevents ordinary
+Android Studio Run/builds from silently restoring Render. `-PsaayaLocalBackend=true/false`
+still takes precedence. Release always sets `LOCAL_EMULATOR_BACKEND=false` and retains
+Render and its normal network configuration. To restore production-targeted debug locally,
+set `SAAYA_LOCAL_BACKEND=false` (or remove that line), then rebuild/reinstall. Never stage
+`local.properties`. No credentials or backend service configuration were changed.
+
+Changed for this fix: `app/build.gradle.kts`, ignored `local.properties`, this guide, and
+one opt-in authenticated settings diagnostic in the existing device test class. No report,
+validator, provider request or authentication implementation was changed.
+
+Focused diagnostic (uses existing normal emulator sign-in; prints origin/provider only):
+
+```sh
+"$HOME/Library/Android/sdk/platform-tools/adb" -s emulator-5554 shell am instrument -w -e class com.project.saaya.data.repository.ActivityReportPdfTest#authenticatedProviderSettingsDiagnosis -e saayaSettingsDiagnosis true com.project.saaya.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+This diagnostic reproduced the failure against the old installed app (Cloudflare on Render).
+After installation, its SHA-256 matched the corrected local APK exactly. Normal Google
+sign-in reached the local backend (`POST /users/google` 200). The user completed the
+existing eligibility/privacy setup personally. The agent then created a fresh synthetic
+Hinglish note through Activity, confirmed the displayed Adaption consent, pressed the
+actual **Analyse with AI** button, observed **Analysis ready**, and opened the improved
+report UI. Local logs recorded authenticated `/activity/evidence/analysis-config` and
+`/activity/evidence/local-analysis` requests returning 200. The newest local saved result
+recorded provider Adaption, hosted Gemma, `validated_extractive`, two `reported` claims,
+2411 ms, no fallback and no retrieval selected on this particular automatic-tool run.
+No retrieval success is claimed for this run; previous two-example RAG results remain
+separate. No inference, validator, report UI or service changes were needed for this fix.
+
+The corrected build was generated **without** a CLI opt-in to verify the persistent setting:
+debug flag true, local-only cleartext config selected; release flag false. The previous
+report UI and working inference pipeline remain unchanged.
+
+---
+
+# Unified evidence report refinement
+
+The verified Adaption transport, dataset/model identifiers, retrieval/fallback, privacy
+flags and extractive validator are unchanged. The provider picker is removed from Activity.
+The single Analyse with AI action explicitly uses Adaption synthesis after authenticated
+configuration/consent. Notes skip extraction; media retains existing Cloudflare extraction.
+An unavailable Adaption service is an error/retry state, never a synthesis-provider switch.
+
+A separate deterministic presentation layer now builds the overview, timeline, linked
+findings, qualified concerns, gaps and optional documentation suggestions exclusively from
+validated claims. It adds no inference calls. Theme mentions (English/Hindi/Hinglish) are
+labelled as wording/documentation topics, not verified events, guilt or intent. Unsupported
+legacy model prose is excluded. This deliberately avoids unverifiable free-form paraphrase.
+Exact quotes, source IDs, offsets, uncertainty and abstention remain visible separately.
+
+The report uses a vertical timeline, quote surfaces, a calm uncertainty panel and expandable
+technical details. Actual retrieval alone enables retrieval metadata. PDF uses the same
+section model, existing Android text shaping and line pagination, with page labels,
+heading pagination and a legal-findings disclaimer. No copied-text corruption was assumed
+to be a renderer defect; actual device PDF rendering is checked separately.
+
+Changed for this refinement: `ActivityScreen.kt`, `ActivityAiReport.kt`, and
+`ActivityAiReportTest.kt`; added `ActivityReportPresentation.kt`, `ActivityReportView.kt`,
+and `app/src/androidTest/java/com/project/saaya/data/repository/ActivityReportPdfTest.kt`.
+No backend inference or service configuration changes are needed for this refinement.
+The existing isolated backend remains running on port 8000.
+
+Focused commands (repository root unless noted):
+
+```sh
+# Backend directory:
+.venv/bin/python -B -m pytest -q tests/test_adaption_integration.py
+# Repository root:
+./gradlew --offline -PsaayaLocalBackend=true :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest --tests com.project.saaya.data.repository.ActivityAiReportTest
+```
+
+The Gradle connected-test runner was blocked by a missing offline UTP plugin, so the
+instrumentation APK is run directly via adb instead of downloading dependencies:
+
+```sh
+"$HOME/Library/Android/sdk/platform-tools/adb" -s emulator-5554 install -r app/build/outputs/apk/debug/app-debug.apk
+"$HOME/Library/Android/sdk/platform-tools/adb" -s emulator-5554 install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+"$HOME/Library/Android/sdk/platform-tools/adb" -s emulator-5554 shell am instrument -w -e class com.project.saaya.data.repository.ActivityReportPdfTest -e saayaLiveAdaptionTest true com.project.saaya.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+Verification for this refinement: **23 backend provider tests passed; 4 report unit tests
+passed; 2 device instrumentation tests passed**. The real authenticated synthetic note
+completed through the existing Android repository and local API, returned Adaption with
+**actual retrieval of 2 examples** and `validated_extractive`, retained source-linked
+reported claims, performed no Cloudflare extraction, and generated a native PDF. The
+Hindi/Hinglish multipage PDF was rendered on the emulator and its first page visually
+inspected: glyphs and pagination were readable. The model transport and validator were
+not changed. The final wording/UI pass was compiled and checked by the focused unit tests.
+Local Cloudflare credentials remain unavailable, so live media processing is not claimed.
+
+The explicit live-test argument authorizes a synthetic note through the real repository,
+existing authenticated test-account session, local backend, Adaption and native PDF export.
+Without that argument the live method is skipped. It never fabricates a session or runs
+against Render; it requires the local debug BuildConfig. The synthetic capture/report is
+retained in the test account's Activity journal for manual review.
+
+Manual test: open Activity, create a synthetic Hinglish note, choose Analyse with AI,
+read the unified consent and start. Open View AI Report, inspect sections/quotes, expand
+Analysis details, and Download AI Report. Media requires the existing Cloudflare credentials
+and verified Whisper settings; do not claim its external processing passed when absent.
+No commit, push or deployment was performed. Production and debug destination rules,
+authentication, emergency services, storage and all unrelated changes are preserved.
+
+---
+
+# Emulator workflow correction — 2026-12-04
+
+The failed test was running a non-local debug APK: inspection of the installed APK showed
+its manifest selected `network_security_config_https`, not `network_security_config_local`.
+The isolated backend had no emulator requests and zero users, auth sessions or synthesis
+results. Activity also silently defaulted to Cloudflare when provider-config loading failed.
+The corrected local APK has now been built and installed on `emulator-5554`; the backend
+was restarted as PID **51165**. The old Render session correctly received 401 locally.
+Normal Google test-account sign-in is required; no authentication bypass was introduced.
+
+Activity now blocks consent/analysis until authenticated provider configuration loads;
+failures show a retry action rather than implicitly selecting Cloudflare. The provider
+returned by the server is selected explicitly and provider changes clear consent. Notes
+say **Allow Adaption AI to analyse this note as reported evidence**. They already skip
+media preparation and send `userDescription` with empty media sources to the existing
+`POST /activity/evidence/local-analysis` route, with `synthesisProvider=adaption` and
+`synthesisConsent=adaption`. The backend constructs a `note` source and validates the live
+Adaption response. Media retains Cloudflare extraction followed by Adaption synthesis.
+
+The isolated launcher now **preserves** configured Cloudflare settings instead of clearing
+them, validates that Adaption is available at startup, and prints extraction readiness.
+Local `.env` currently has **none** of `AI_WORKER_URL`, `AI_WORKER_SECRET`,
+`CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`; `AI_FREE_PLAN_CONFIRMED` and the Whisper
+verification flag are also absent. These cannot be recovered from the Android app or
+assumed from Render. Add the existing credentials privately to the ignored backend `.env`
+(do not paste them into chat), then restart this launcher to test media end to end.
+Use `AI_FREE_PLAN_CONFIRMED=true` only for the established confirmed setup, and
+`AI_WHISPER_WAV_VERIFIED=true` only when the existing Worker has verified WAV support and
+`WHISPER_WAV_VERIFIED=true`. Do not bypass those gates to make an audio test pass.
+
+Resource boundaries: MongoDB stays on loopback in `saaya_emulator_adaption`; FCM,
+LiveKit and B2 remain disabled. Those services require separate nonproduction credentials,
+buckets/rooms and test recipients before tests involving them. Local-first Activity media
+capture/extraction/report/PDF does not require B2 or LiveKit or SOS. The checked-in Worker
+Activity endpoint is stateless and forwards derived bytes to Workers AI, with no database
+or storage writes; existing configured Worker access can serve synthetic tests but shares
+provider quota/billing. A separate test Worker/account is optional for quota isolation;
+production environment configuration must not be modified. Adaption similarly uses its
+configured provider account and synthetic structured evidence only.
+
+Retest on the installed app:
+
+1. Complete normal Google sign-in with the intended test account.
+2. Activity → Note → save a new synthetic Hinglish note → Analyse with AI.
+3. Wait for provider settings; verify Adaption consent before checking it and starting.
+4. View AI Report → check Adaption attribution, source quotes and uncertainty → Download
+   AI Report → save PDF through the Android file picker. Repeated identical evidence may
+   use the backend's owner-scoped cache; create a distinct synthetic note for a fresh call.
+5. Once extraction credentials are configured, restart the isolated launcher and test
+   synthetic Photo, Video and Audio captures through the same analysis/report/PDF controls.
+   Video can produce a labelled partial report without audio; audio-only requires verified
+   Whisper. Missing extraction credentials remain a real blocker, not an Adaption failure.
+
+For future builds always pass the property explicitly; normal Android Studio Run without
+it targets Render:
+
+```sh
+./gradlew --offline -PsaayaLocalBackend=true :app:assembleDebug
+"$HOME/Library/Android/sdk/platform-tools/adb" -s emulator-5554 install -r app/build/outputs/apk/debug/app-debug.apk
+"$HOME/Library/Android/sdk/platform-tools/adb" -s emulator-5554 shell am start -n com.project.saaya/.MainActivity
+```
+
+Backend restart (stop the running isolated process first):
+
+```sh
+kill -INT 51165
+cd saaya-backend
+.venv/bin/python -B scripts/run_emulator_backend.py
+```
+
+The sections below describe earlier checks; they do not establish that this corrected
+emulator workflow or unavailable media services have been tested successfully.
+
+---
+
+# Opt-in local emulator testing — no deployment
+
+No local debug backend option existed. Use `-PsaayaLocalBackend=true` on each Gradle
+invocation that should target local FastAPI. Without it, debug uses Render. Release
+always uses Render, even if this property is supplied. No local.properties/.env edits
+are needed. Android Studio's normal Run rebuilds without this CLI flag; use the commands
+below for this test rather than accidentally rebuilding the production-targeted variant.
+
+The debug-only manifest selects a cleartext exception for **10.0.2.2 only**, with all
+other cleartext denied. Android network security scopes by host, not port; the auth
+interceptor additionally restricts local bearer tokens to **HTTP port 8000** and never
+adds them to Render in local mode, other hosts, other ports or `/users/google`.
+Real Google token verification and server session authorization are unchanged.
+
+## Resource isolation and side effects
+
+The current ignored `.env` points at remote MongoDB (`mongodb+srv`) and has LiveKit
+configuration. Its production ownership cannot be established locally; treat it as shared.
+FCM credentials, B2 credentials and Cloudflare extraction are not configured in the checked
+local environment. Google Web client IDs match Android and backend. A plain uvicorn start
+would load those remote database/LiveKit settings. Startup creates indexes, may migrate
+user/invitation records and starts LiveKit reconciliation; sign-in writes users/sessions,
+FCM registration writes device records and analysis writes rate/cache records.
+
+**Use the isolated launcher below, not plain uvicorn for this test.** It overrides the
+process environment with loopback MongoDB and dedicated `saaya_emulator_adaption`, and
+empties FCM, LiveKit, B2 and Cloudflare settings before app startup. The original .env is
+unchanged. It retains normal Google verification and the configured Adaption credentials.
+This intentionally supports synthetic **Activity notes**, with media extraction unavailable.
+All database writes remain local. Adaption makes real provider requests and may consume
+credits; structured synthetic note content is sent to Adaption. No production records,
+remote storage or actual SOS notifications are used by this procedure.
+
+Use a fresh/test-only emulator profile with a Google **test account** and no real evidence.
+The app package/signing and session storage stay unchanged: existing Render sessions are
+not local sessions. Do not reuse a production login or sign it out against Render as part
+of this test. A stale session presented locally gets 401 and is cleared normally. Do not
+press SOS, link/invite contacts, join Live Safety or interact with real SOS notifications.
+The separate legacy notification-action receiver has its own hardcoded endpoint and was
+left untouched; it is outside this Activity test path.
+
+## Exact run and verification steps
+
+1. Ensure a local MongoDB server is listening on `127.0.0.1:27017`. Local backend startup
+   was verified against the available local MongoDB; no remote MongoDB was contacted.
+   In terminal A, from the repository root:
+
+   ```sh
+   cd saaya-backend
+   .venv/bin/python -B scripts/run_emulator_backend.py
+   ```
+
+   The agent left this isolated launcher running as PID **43063**; skip launching a
+   second copy while it is healthy. Stop that copy with `kill -INT 43063` when finished.
+   This binds `127.0.0.1:8000`; the standard Android emulator reaches it through
+   `10.0.2.2:8000`. Do not add `--host 0.0.0.0` or replace database settings.
+
+2. In terminal B, from the repository root, build and install on the test emulator:
+
+   ```sh
+   ./gradlew --offline -PsaayaLocalBackend=true :app:assembleDebug
+   "$HOME/Library/Android/sdk/platform-tools/adb" -s emulator-5554 install -r app/build/outputs/apk/debug/app-debug.apk
+   "$HOME/Library/Android/sdk/platform-tools/adb" -s emulator-5554 shell am start -n com.project.saaya/.MainActivity
+   ```
+
+   `emulator-5554` was the connected device at inspection; replace the serial if needed.
+   Installation preserves existing app data, so use a clean test emulator rather than
+   deleting valuable evidence. Google Play services/account availability is required for
+   existing Google sign-in. No OAuth or signing changes are needed.
+
+3. Sign in with the test Google account normally. Backend logs should show
+   `POST /users/google` and authenticated requests. Open **Activity**, create a **Note**
+   containing only this synthetic text:
+
+   > Synthetic test only. A person walks behind another person. A speaker says:
+   > “Please mera peecha karna band karo.” The recording ends; intent is unknown.
+
+4. Save the note, open **Analyse with AI**, ensure Adaption is selected, explicitly consent,
+   and start. The backend should show `GET /activity/evidence/analysis-config` and
+   `POST /activity/evidence/local-analysis` returning 200. Open **View AI Report**.
+   Confirm **Analyzed with Adaption AI**, grounded quotes and uncertainties. The model
+   should treat this note as reported information, not independently observed facts.
+   No mocked provider or inference stub is enabled by the launcher.
+
+5. Actual retrieval is optional under automatic tool selection. The report shows
+   **Retrieval-assisted analysis** only when completed searches returned matching dataset
+   results. A valid non-RAG result still proves live inference. A repeat with identical
+   content may use the owner-scoped MongoDB cache; change the synthetic note or create a
+   distinct note for a fresh provider call. Download the PDF to inspect the same report.
+   Do not expose bearer tokens, note content or API keys in logs/screenshots.
+
+## Restore production-targeted configuration
+
+While still using the local app/backend, sign out the **local test account** if desired
+(this affects only local records). Stop terminal A with Ctrl+C. From the repository root:
+
+```sh
+./gradlew --offline :app:assembleDebug
+"$HOME/Library/Android/sdk/platform-tools/adb" -s emulator-5554 install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+The missing `-PsaayaLocalBackend=true` restores the Render URL and denies all debug
+cleartext again. If you later set this property yourself in a Gradle properties file,
+remove it or explicitly use `-PsaayaLocalBackend=false`. No .env restoration, code revert,
+commit, push or deployment is needed. Release URL/configuration never switched.
+
+## Checks performed for this debug configuration
+
+- Opt-in debug Kotlin compilation and APK assembly passed. Gradle reported existing
+  cache-journal corruption warnings during packaging but completed successfully; no cache
+  deletion or dependency download was performed.
+- **6 AuthInterceptor tests passed**, covering local exact origin, forbidden destinations,
+  normal Render behavior and 401 invalidation; no full integration suite was repeated.
+- Release BuildConfig has `LOCAL_EMULATOR_BACKEND=false` even with the property true;
+  generated release manifest has no debug network security configuration.
+- Isolated backend startup succeeded. Local `/health` returned **200**; unauthenticated
+  `/users/me` and `/activity/evidence/analysis-config` returned **401**.
+- Emulator `emulator-5554` was connected. No APK was installed or launched automatically,
+  no Google account was used by the agent and no emulator report generation was claimed.
+  The earlier integration live-inference results below remain separate verification.
+
+Files added: `app/src/debug/AndroidManifest.xml`,
+`app/src/debug/res/xml/network_security_config_https.xml`,
+`app/src/debug/res/xml/network_security_config_local.xml`,
+`saaya-backend/scripts/run_emulator_backend.py`.
+Files changed for this opt-in: `app/build.gradle.kts`,
+`app/src/main/java/com/project/saaya/data/remote/TrustedCircleDependencies.kt`,
+`app/src/main/java/com/project/saaya/data/remote/AuthInterceptor.kt`,
+`app/src/test/java/com/project/saaya/data/remote/AuthInterceptorTest.kt`, and this guide.
+All earlier integration and teammate changes were preserved.
+
+---
+
+# Current Adaption integration — 2026-12-04
+
+This section supersedes runtime setup in the historical notes below. No commit, push,
+branch switch, remote modification or Render deployment was performed.
+
+## Architecture and scope
+
+The active Android **Activity → Analyse with AI → View AI Report** flow already uses
+local originals, native derived JPEG/WAV preprocessing, authenticated FastAPI calls,
+Cloudflare vision/Whisper extraction, source-linked text synthesis, a persisted Android
+journal and PDF export. MongoDB `activity_synthesis_results` caches synthesis by owner
+and evidence. Backend `.env` loading already happens in `load_settings()` at startup.
+The incident/B2 evidence pipeline and older cloud Activity routes also exist; their
+extraction, consent and report contracts remain as before.
+
+The existing Activity synthesis provider now uses the verified Adaption Responses API.
+Android obtains the enabled provider from `/activity/evidence/analysis-config`, selects
+Adaption when available, and still requires explicit provider consent. The actual report
+route is **POST `/activity/evidence/local-analysis`**, with `kind=report`, `consent=true`,
+`synthesisProvider=adaption`, `synthesisConsent=adaption` and the existing source context.
+No separate demo API or new authentication path was introduced. The incident-scoped
+`/incidents/{id}/analysis/jobs/{jid}/advance` legacy workflow still uses Cloudflare;
+use Activity to demonstrate this integration.
+
+Adaption receives structured source text/kinds/offsets and missing coverage, with a generic
+incident ID. Capture IDs, GPS, dates, account data, storage URLs and raw media are omitted.
+Training examples guide formatting/reasoning only. Claims must pass strict JSON, category,
+source, exact quote, chronology and timestamp validation. Hosted synthesis accepts only
+extractive observed/reported claims; semantic interpretations are rejected. Original
+media and previous reports survive inference failure. No emergency functionality calls AI.
+
+Runtime configuration consumed from the existing environment:
+
+- `ADAPTION_API_KEY` (secret; never returned or logged)
+- `ADAPTION_API_URL=https://api.prod.adaptionlabs.ai/api/v1/responses`
+- `ADAPTION_MODEL_ID=stack/gemma-4-26b-a4b-it-1`
+- `ADAPTION_DATASET_ID=9ee92f37-0575-4e0d-9b33-93dc7e530446`
+- `ADAPTION_ENABLED=true`, `ADAPTION_RAG_ENABLED=true`
+- `ADAPTION_TIMEOUT_SECONDS=60` (accepted range 1–65 seconds)
+
+Endpoint, stack and dataset are validated against the verified configuration. `ADAPTION_MODEL`
+and the old bare `gemma-4-26b-a4b-it` request default are replaced in active hosted inference
+and cache identity. Hosted model metadata correctly remains `gemma-4-26b-a4b-it`.
+No obsolete runtime dataset was present in this provider; retrieval was previously disabled.
+The previous 18/22-second SDK path and `tool_choice=none` were replaced with an async
+HTTP request, automatic search, the verified flags, and one shared deadline. Explicit
+retrieval errors permit one fallback with empty tools and `tool_choice=none`. Auth,
+quota, network and ambiguous timeout outcomes are never automatically retried.
+Completed searches with nonempty results from the configured dataset alone establish RAG.
+The cache version changes to avoid reusing prior non-RAG reports. There are no key changes.
+`AI_SYNTHESIS_PROVIDER` remains the legacy selection when Adaption is disabled/unconfigured.
+
+Android retains the production URL `https://narikavach-backend.onrender.com/` and existing
+90-second networking timeout. No auth, OAuth, Firebase, signing, session or interceptor
+code changed. The report UI/PDF displays Adaption attribution, exact source quotes,
+uncertainty, abstention and actual retrieval status. Metadata records stack/model/dataset,
+retrieved count/scores, elapsed milliseconds, token counts, validation and fallback.
+These flags (`store=false`, `agentic_memory=false`, `self_improvement=false`) do not imply
+zero provider retention. Existing access controls and consent continue to apply.
+
+## Model provenance
+
+The hosted Gemma RAG stack is distinct from the successfully trained Qwen3 model.
+User-supplied training record: dataset **Saaya Grade A validated training split**, 1,952
+examples; experiment `af10640a-e4f6-4c2e-9169-15752d8d46d9`; job
+`4a22ce0c-974c-4b6b-bbf5-b0460de22dfc`; base `Qwen/Qwen3-4B-Base`; SFT with LoRA;
+model `adaption_qwen3_4b_base_saaya_grade_a_validated_af10640a`; SFT config
+`adaption_saaya_grade_a_validated_trai`. The supplied comparative win rate is **89.89%**
+against a **70%** target, not real-world accuracy or a deployed Gemma accuracy metric.
+Qwen3 weights are not served by this endpoint. Analytics:
+https://fine-tuning-with-saaya-grade-a.adaptionlabs.app/ . No training was launched.
+
+## Reproducible checks
+
+From the repository root:
+
+```sh
+cd saaya-backend
+.venv/bin/python -B -m pytest -q
+.venv/bin/python -B scripts/verify_adaption.py
+# Optional local startup, using the existing ignored .env:
+.venv/bin/python -B -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+The synthetic live command prints only status and genuine metadata. It exits nonzero
+if any language fails inference or none of the three responses uses retrieval. Automatic
+selection can legitimately skip search on individual requests; no search is forced.
+Run pytest from the backend directory so imports resolve correctly.
+
+Android, from the repository root:
+
+```sh
+./gradlew --offline compileDebugKotlin testDebugUnitTest
+```
+
+Verification: full backend suite **271 passed, 0 failed** (26 dependency deprecation
+warnings); Android compilation passed and **129 unit tests passed, 0 failures/errors/skips**.
+The backend includes 23 focused Adaption tests using mocked HTTP, including the authenticated
+Android API route and owner-scoped persistence/idempotency. Tests cover languages,
+contradictions/missing coverage, malformed JSON/types, unsupported citations/quotes/text,
+auth errors, timeouts/network errors, quotas, fallback bounds, disabled RAG and wrong datasets.
+Existing authentication, evidence, incident, SOS and FCM regressions run in the full suite.
+Two obsolete SDK-specific tests were replaced with transport and grounding coverage.
+
+Actual live integration: **3/3 validated synthetic reports**, English/Hindi/Hinglish.
+Latest run: English did not search; Hindi retrieved 2 examples with scores
+`0.6747433543205261`, `0.6699618697166443`; Hinglish retrieved 2 examples with scores
+`0.6743659973144531`, `0.6710184812545776`. Both searches matched the configured dataset;
+no fallback occurred. Latencies in that run were 2319/3175/3655 ms respectively.
+Earlier simple note probes generated valid non-RAG reports. A separate synthetic diagnostic
+also confirmed a completed search with 2 results. Live inference is distinct from mocked
+regression testing. A sandbox-blocked network attempt failed before network permission
+was granted; subsequent authorized live calls succeeded.
+
+## Exact change list and manual release
+
+Created:
+
+- `saaya-backend/.env.example`
+- `saaya-backend/scripts/verify_adaption.py`
+- `saaya-backend/tests/test_adaption_integration.py`
+
+Modified:
+
+- `saaya-backend/app/config.py`
+- `saaya-backend/app/evidence_intelligence.py`
+- `saaya-backend/requirements.txt`
+- `saaya-backend/tests/test_evidence_intelligence.py`
+- `app/src/main/java/com/project/saaya/data/remote/ActivityEvidenceApi.kt`
+- `app/src/main/java/com/project/saaya/data/repository/ActivityAiReport.kt`
+- `app/src/main/java/com/project/saaya/ui/screens/ActivityScreen.kt`
+- `app/src/test/java/com/project/saaya/data/repository/ActivityAiReportTest.kt`
+- `SAAYA_ADAPTION.md`
+- `saaya-backend/AI_ANALYSIS.md`
+
+The pre-existing changes in `gradlew` and `gradle/wrapper/gradle-wrapper.properties` were
+preserved and are excluded from the staging command. Historical ML artifacts are unchanged.
+The local `.env` remains ignored/untracked. A local ignored `.venv` was created to run tests;
+no checkpoints, datasets or large ML models were downloaded.
+
+Review and stage only this integration from the repository root:
+
+```sh
+git diff --check
+git diff -- saaya-backend/app/config.py saaya-backend/app/evidence_intelligence.py
+git add -- SAAYA_ADAPTION.md saaya-backend/AI_ANALYSIS.md saaya-backend/.env.example saaya-backend/app/config.py saaya-backend/app/evidence_intelligence.py saaya-backend/requirements.txt saaya-backend/tests/test_evidence_intelligence.py saaya-backend/tests/test_adaption_integration.py saaya-backend/scripts/verify_adaption.py app/src/main/java/com/project/saaya/data/remote/ActivityEvidenceApi.kt app/src/main/java/com/project/saaya/data/repository/ActivityAiReport.kt app/src/main/java/com/project/saaya/ui/screens/ActivityScreen.kt app/src/test/java/com/project/saaya/data/repository/ActivityAiReportTest.kt
+git diff --cached --stat
+# Only you, after review and collaborator access:
+git commit -m "Integrate Adaption grounded Activity reports with optional validated retrieval"
+git push
+```
+
+In the existing Render backend, deploy your reviewed commit using **Manual Deploy → Deploy
+latest commit** (or its existing deployment workflow). Keep root `saaya-backend`, build
+`pip install -r requirements.txt`, start `uvicorn app.main:app --host 0.0.0.0 --port $PORT`,
+health path `/health`, and all existing secret/auth/Cloudflare/B2/LiveKit settings. The
+teammate has already configured Adaption variables; verify their names match those above.
+No environment replacement, new infrastructure or deployment is required from this agent.
+After deployment, check `/health` and authenticated `/activity/evidence/analysis-config`.
+
+## Android demonstration and remaining limits
+
+1. Build/install the updated app with your normal Android Studio device workflow.
+2. Sign in normally; open **Activity** and save a short synthetic video/audio/photo or note.
+3. Open that capture and choose **Analyse with AI**. Confirm Adaption is selected and read
+   the existing provider consent; allow analysis explicitly.
+4. Start analysis and wait for extraction followed by synthesis. Open **View AI Report**.
+5. Show **Analyzed with Adaption AI**, source-grounded extracts, uncertainty and citations.
+   **Retrieval-assisted analysis** appears only if a completed dataset search actually ran.
+6. Download the existing PDF; it includes the same attribution and genuine metadata.
+   A note-only test avoids reliance on media extraction; a synthetic Hindi/Hinglish following
+   scenario is a useful retrieval example but retrieval selection is never guaranteed.
+
+Remaining: these changes are local until you push/deploy the backend and install the
+updated app. No physical-device/production Render acceptance test or APK assembly was
+performed. Cloudflare extraction and verified Whisper settings remain prerequisites for
+media analysis; note synthesis can run without them. Legacy incident jobs retain Cloudflare
+report synthesis. Semantic correctness of uncertainty/abstention is model-dependent; claim
+validation is deliberately extractive, not independent forensic verification. A model may
+choose no retrieval, and that is recorded truthfully. There are no known failing automated
+checks. No Google authentication or emergency behavior was modified.
+
+---
+
+# Historical implementation and experiment notes
+
+The following records are preserved for provenance. Their runtime setup is superseded by
+the current section above; do not use historical model/dataset IDs to configure inference.
+
 # SAAYA Evidence Intelligence
 
 ## Activity architecture
@@ -92,34 +880,6 @@ The CLI produces per-case results, failure reasons, counts by language, and a de
 ## Live synthetic run
 
 ### Primary dataset audit
-
-#### Persistent checkpoint server
-
-The repository includes an offline-pinned vLLM launcher and a separate HTTPS gateway in `saaya-backend/ml/checkpoint_server.py`. The audit found no immutable training-base revision in the saved run, live read-only run metadata, adapter configuration, export configuration, tokenizer configuration, or trainer state. The configured local Hugging Face cache was absent, and no checkpoint URL or token was configured locally. The public revision used in Colab remains an experimental base. Cloudflare remains the default.
-
-Use an existing, approved Linux GPU host with matching CUDA and a vLLM release that supports `Qwen3_5ForConditionalGeneration` and LoRA. On that host, install vLLM using its platform-specific wheel and make `fastapi`, `uvicorn`, and `requests` available to the launcher. Mount the independently verified Together snapshot read-only in a directory named for its immutable 40-character commit. Mount the two existing extracted adapter files read-only. The launcher checks their recorded SHA-256 values and serves only alias `saaya-adapter` with maximum LoRA rank 64. Its engine is offline and binds only to loopback.
-
-| Inference-host variable | Value |
-| --- | --- |
-| `SAAYA_TRAINING_BASE_ID` | `togethercomputer/Qwen3.5-4B` |
-| `SAAYA_TRAINING_BASE_REVISION` | Independently established exact training commit, 40 lowercase hexadecimal characters |
-| `SAAYA_BASE_SNAPSHOT` | Local directory for that commit containing the model configuration, tokenizer and weights |
-| `SAAYA_ADAPTER_DIR` | Local directory containing the verified extracted adapter files |
-| `SAAYA_INFERENCE_TOKEN` | Secret bearer token of at least 32 ASCII characters without whitespace |
-| `SAAYA_TLS_CERT`, `SAAYA_TLS_KEY` | Paths to trusted full-chain TLS certificate and matching private key |
-| `SAAYA_HTTPS_BIND`, `SAAYA_HTTPS_PORT` | Optional interface and port, defaults `0.0.0.0` and `8443`. Restrict reachability with the host firewall. |
-
-Run from `saaya-backend`. Use separate supervised services for the engine and gateway.
-
-```bash
-python -m ml.checkpoint_server preflight
-python -m ml.checkpoint_server engine
-python -m ml.checkpoint_server gateway
-```
-
-Verify that the HTTPS gateway rejects missing credentials and the base-model alias, and that a consented synthetic Activity report returns the exact adapter alias and passes grounding validation. The gateway exposes only `POST /v1/chat/completions`, forwards neither tools nor override settings, and disables access logging. The exact snapshot provenance must be established independently; a directory name and an architecture match cannot prove it.
-
-Only after verification, use the existing Render names `ACTIVITY_INFERENCE_URL=https://<host>:8443/v1/chat/completions`, `ACTIVITY_INFERENCE_TOKEN` equal to the host secret, `ACTIVITY_INFERENCE_CHECKPOINT=saaya-adapter`, `ACTIVITY_INFERENCE_VERIFIED=true`, and `AI_SYNTHESIS_PROVIDER=checkpoint`. Keep `AI_SYNTHESIS_PROVIDER=cloudflare` and the verification flag false until then. Keep all existing Cloudflare Worker and media-analysis settings, and leave Android's default Cloudflare selection in place. This package has no impact on Incident/SOS. [vLLM installation](https://docs.vllm.ai/en/latest/getting_started/installation/gpu/) · [vLLM LoRA serving](https://docs.vllm.ai/en/latest/features/lora/)
 
 #### Trained checkpoint inference preflight
 

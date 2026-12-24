@@ -316,6 +316,11 @@ fun ProfileScreen(
             )
 
             Spacer(Modifier.height(10.dp))
+            com.project.saaya.ui.components.SosContactSection(
+                currentNumber = profile.sosContactNumber,
+                onSave = onSaveSosContact
+            )
+            Spacer(Modifier.height(10.dp))
 
             Surface(
                 modifier = Modifier.fillMaxWidth(),
