@@ -1,5 +1,6 @@
 package com.project.saaya
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationManager
@@ -7,8 +8,10 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.location.Location
+import android.location.LocationManager
 import android.os.Build
 import android.os.IBinder
 import android.os.Looper
@@ -46,7 +49,8 @@ class SosService : Service() {
         const val ACTION_START_COUNTDOWN = "com.project.saaya.ACTION_START_COUNTDOWN"
         const val ACTION_STOP_SERVICE = "com.project.saaya.ACTION_STOP_SERVICE"
 
-        fun startCountdown(context: Context) {
+        fun startCountdown(context: Context): Boolean {
+            if (!hasLocationPrerequisites(context)) return false
             val intent = Intent(context, SosService::class.java).apply {
                 action = ACTION_START_COUNTDOWN
             }
@@ -54,6 +58,22 @@ class SosService : Service() {
                 context.startForegroundService(intent)
             } else {
                 context.startService(intent)
+            }
+            return true
+        }
+
+        private fun hasLocationPrerequisites(context: Context): Boolean {
+            val hasLocationPermission =
+                context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+                    context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            if (!hasLocationPermission) return false
+
+            val locationManager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                locationManager.isLocationEnabled
+            } else {
+                locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER) ||
+                    locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
             }
         }
 
@@ -79,9 +99,7 @@ class SosService : Service() {
                     startForeground(
                         NOTIFICATION_ID, 
                         createNotification(5), 
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION or 
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or 
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
                     )
                 } else {
                     startForeground(NOTIFICATION_ID, createNotification(5))
@@ -117,6 +135,11 @@ class SosService : Service() {
 
     @SuppressLint("MissingPermission")
     private fun startLocationUpdates() {
+        val hasLocationPermission =
+            checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+                checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        if (!hasLocationPermission) return
+
         val locationRequest = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 5000L)
             .setMinUpdateIntervalMillis(2000L)
             .build()

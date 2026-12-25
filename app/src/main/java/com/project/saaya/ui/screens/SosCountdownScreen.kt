@@ -17,8 +17,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -29,6 +32,7 @@ import androidx.compose.ui.unit.sp
 import com.project.saaya.SosService
 import com.project.saaya.ui.theme.SaayaEmergencyRed
 import com.project.saaya.ui.theme.SaayaWhite
+import kotlinx.coroutines.delay
 
 @Composable
 fun SosCountdownScreen(
@@ -37,6 +41,7 @@ fun SosCountdownScreen(
 ) {
     val context = LocalContext.current
     val secondsLeft by SosService.countdownState.collectAsState()
+    var fallbackSecondsLeft by remember { mutableStateOf<Int?>(null) }
 
     LaunchedEffect(secondsLeft) {
         if (secondsLeft == 0) {
@@ -46,8 +51,13 @@ fun SosCountdownScreen(
 
     // Start service if not already started
     LaunchedEffect(Unit) {
-        if (secondsLeft == null) {
-            SosService.startCountdown(context)
+        if (SosService.countdownState.value == null && !SosService.startCountdown(context)) {
+            for (seconds in 5 downTo 1) {
+                fallbackSecondsLeft = seconds
+                delay(1000)
+            }
+            fallbackSecondsLeft = 0
+            onActivated()
         }
     }
 
@@ -77,7 +87,7 @@ fun SosCountdownScreen(
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Text(
-                        text = (secondsLeft ?: 5).toString(),
+                        text = (secondsLeft ?: fallbackSecondsLeft ?: 5).toString(),
                         color = SaayaWhite,
                         fontSize = 72.sp,
                         fontWeight = FontWeight.Black
